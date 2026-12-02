@@ -57,11 +57,17 @@ function isOcrOverlay(node) {
   return Boolean(node.classList && node.classList.contains("text-overlay"));
 }
 
-function isHtmlGlyph(node) {
+function isHtmlElement(node) {
   return (
     node.nodeType === ELEMENT_NODE &&
     node.namespaceURI !== SVG_NAMESPACE &&
-    !isOcrOverlay(node) &&
+    !isOcrOverlay(node)
+  );
+}
+
+function isHtmlGlyph(node) {
+  return (
+    isHtmlElement(node) &&
     Array.prototype.every.call(
       node.childNodes,
       (child) => child.nodeType === TEXT_NODE
@@ -70,18 +76,21 @@ function isHtmlGlyph(node) {
   );
 }
 
-function isWrappedHtmlGlyph(node) {
-  if (isHtmlGlyph(node)) {
-    return true;
-  }
-  const children = node.childNodes;
+function holdsOneHtmlGlyph(node) {
   return (
-    node.nodeType === ELEMENT_NODE &&
-    node.namespaceURI !== SVG_NAMESPACE &&
-    !isOcrOverlay(node) &&
-    children.length === 1 &&
-    isWrappedHtmlGlyph(children[0])
+    isHtmlGlyph(node) ||
+    (isHtmlElement(node) &&
+      node.childNodes.length === 1 &&
+      holdsOneHtmlGlyph(node.childNodes[0]))
   );
+}
+
+function endsWithDrawnSpace(text) {
+  return /\u00A0\s*$/.test(text);
+}
+
+function startsWithDrawnSpace(text) {
+  return /^\s*\u00A0/.test(text);
 }
 
 function boxHeight(a, b) {
@@ -100,7 +109,12 @@ function followsOnSameLine(a, b) {
  * [previous] stops. Each is a `{ text, rect }` of one glyph element.
  */
 export function continuesWord(previous, current) {
-  if (isBlank(previous.text) || isBlank(current.text)) {
+  if (
+    isBlank(previous.text) ||
+    isBlank(current.text) ||
+    endsWithDrawnSpace(previous.text) ||
+    startsWithDrawnSpace(current.text)
+  ) {
     return false;
   }
   const a = previous.rect;
@@ -366,7 +380,8 @@ function turnedTextCorners(rect, { cos, sin }) {
  * Pairs each glyph element with the glyph element before it, collecting the whitespace between.
  * An SVG <g> only groups glyphs, so a run carries on into and out of it ("C" beside a <g> holding
  * "REEAAK"); any other element or text ends the run. HTML glyphs pair only across whitespace:
- * blocks written back to back already read as one word.
+ * blocks written back to back already read as one word. An HTML glyph pairs at its outermost
+ * wrapper, the block that is placed and measured, not at the inline span inside it.
  */
 function collectRuns(parent, state, runs) {
   const children = parent.childNodes;
@@ -376,7 +391,7 @@ function collectRuns(parent, state, runs) {
       state.between.push(node);
       continue;
     }
-    if (isSvgGlyph(node) || isWrappedHtmlGlyph(node)) {
+    if (isSvgGlyph(node) || holdsOneHtmlGlyph(node)) {
       const previous = state.previous;
       if (
         previous &&

@@ -86,6 +86,27 @@ function block(parent, value, rect, display = "block") {
   );
 }
 
+function wrappedBlock(parent, values, rect, depth = 1) {
+  const wrapper = append(
+    parent,
+    node("div", XHTML, { display: "block", rect, textContent: values.join("") })
+  );
+  let holder = wrapper;
+  for (let level = 1; level < depth; level++) {
+    holder = append(holder, node("span", XHTML, { textContent: values.join("") }));
+  }
+  for (const value of values) {
+    append(
+      holder,
+      node("span", XHTML, {
+        childNodes: [{ nodeType: 3, nodeValue: value }],
+        textContent: value,
+      })
+    );
+  }
+  return wrapper;
+}
+
 function whitespace(parent, value = "\n") {
   return append(parent, { nodeType: 3, nodeValue: value });
 }
@@ -319,14 +340,7 @@ describe("joinLetteringRuns", () => {
     const root = node("div", XHTML);
     whitespace(root);
     const glyphs = EXTRA_LONG_NOSE.map(([value, rect]) => {
-      const wrapper = append(root, node("div", XHTML, { display: "block", rect }));
-      let holder = append(wrapper, node("span", XHTML));
-      if (value === " ") {
-        holder = append(holder, node("span", XHTML));
-      }
-      append(holder, { nodeType: 3, nodeValue: value });
-      wrapper.textContent = value;
-      holder.textContent = value;
+      const wrapper = wrappedBlock(root, [value], rect, value === " " ? 2 : 1);
       whitespace(root);
       return wrapper;
     });
@@ -338,6 +352,41 @@ describe("joinLetteringRuns", () => {
       glyphs.map(continuesJoinedWord),
       [...EXTRA_LONG_NOSE.keys()].map((index) => ![0, 10, 11].includes(index))
     );
+  });
+
+  it("keeps a block holding more than one glyph apart from the glyph it touches", () => {
+    const root = node("div", XHTML);
+    const [[e, first], [, second]] = EXTRA_LONG_NOSE;
+    whitespace(root);
+    wrappedBlock(root, [e], first);
+    whitespace(root);
+    const pair = wrappedBlock(root, ["x", "t"], second);
+
+    joinLetteringRuns(documentWith(root));
+
+    assert.equal(textOf(root), "\ne\nxt");
+    assert.ok(!continuesJoinedWord(pair));
+  });
+
+  it("keeps wrapped OCR overlay words apart when they touch", () => {
+    const root = node("div", XHTML);
+    const [[e, first], [x, second]] = EXTRA_LONG_NOSE;
+    const wrappers = [
+      [e, first],
+      [x, second],
+    ].map(([value, rect]) => {
+      whitespace(root);
+      const wrapper = wrappedBlock(root, [value], rect);
+      wrapper.childNodes[0].classList = {
+        contains: (name) => name === "text-overlay",
+      };
+      return wrapper;
+    });
+
+    joinLetteringRuns(documentWith(root));
+
+    assert.equal(textOf(root), "\ne\nx");
+    assert.ok(!wrappers.some(continuesJoinedWord));
   });
 
   it("keeps the drawn space between inline glyphs", () => {
@@ -885,6 +934,23 @@ describe("continuesWord", () => {
       continuesWord(
         { text: "e", rect: box(318, 355, 99, 171) },
         { text: " ", rect: box(345, 345, 156, 156) }
+      ),
+      false
+    );
+  });
+
+  it("never continues across a non-breaking space drawn inside a glyph box", () => {
+    assert.equal(
+      continuesWord(
+        { text: "The\u00A0", rect: box(100, 160, 100, 120) },
+        { text: "cat", rect: box(160, 190, 100, 120) }
+      ),
+      false
+    );
+    assert.equal(
+      continuesWord(
+        { text: "The", rect: box(100, 150, 100, 120) },
+        { text: "\u00A0cat", rect: box(150, 190, 100, 120) }
       ),
       false
     );
