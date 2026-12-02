@@ -70,6 +70,20 @@ function isHtmlGlyph(node) {
   );
 }
 
+function isWrappedHtmlGlyph(node) {
+  if (isHtmlGlyph(node)) {
+    return true;
+  }
+  const children = node.childNodes;
+  return (
+    node.nodeType === ELEMENT_NODE &&
+    node.namespaceURI !== SVG_NAMESPACE &&
+    !isOcrOverlay(node) &&
+    children.length === 1 &&
+    isWrappedHtmlGlyph(children[0])
+  );
+}
+
 function boxHeight(a, b) {
   return Math.max(a.bottom - a.top, b.bottom - b.top);
 }
@@ -362,7 +376,7 @@ function collectRuns(parent, state, runs) {
       state.between.push(node);
       continue;
     }
-    if (isSvgGlyph(node) || isHtmlGlyph(node)) {
+    if (isSvgGlyph(node) || isWrappedHtmlGlyph(node)) {
       const previous = state.previous;
       if (
         previous &&

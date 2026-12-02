@@ -186,6 +186,25 @@ const CREEAAK = [
   ["K", box(248.4, 271.6, 525.9, 555.9)],
 ];
 
+// Glyph boxes measured on "E is for Elephant" (9780744043068), page011: one <div><span> per glyph.
+const EXTRA_LONG_NOSE = [
+  ["e", box(138.1, 249.6, 274.1, 476.1)],
+  ["x", box(249.6, 361.1, 258.5, 460.6)],
+  ["t", box(361.1, 443.2, 243.0, 445.0)],
+  ["r", box(443.2, 533.7, 227.4, 429.5)],
+  ["a", box(533.7, 658.4, 211.9, 413.9)],
+  ["-", box(658.4, 725.6, 196.3, 398.4)],
+  ["l", box(725.6, 782.6, 180.7, 382.8)],
+  ["o", box(782.6, 902.6, 165.2, 367.2)],
+  ["n", box(902.6, 1020.4, 149.6, 351.7)],
+  ["g", box(1020.4, 1139.5, 134.1, 336.1)],
+  [" ", box(1139.5, 1195.6, 196.3, 398.4)],
+  ["n", box(1195.6, 1313.4, 118.5, 320.6)],
+  ["o", box(1313.4, 1433.4, 102.9, 305.0)],
+  ["s", box(1433.5, 1519.7, 87.4, 289.4)],
+  ["e", box(1523.8, 1635.3, 71.8, 273.9)],
+];
+
 describe("joinLetteringRuns", () => {
   it("joins lettering drawn one glyph per element into words", () => {
     const root = svg();
@@ -295,6 +314,31 @@ describe("joinLetteringRuns", () => {
       );
     });
   }
+
+  it("joins lettering set one span per block wrapper into words", () => {
+    const root = node("div", XHTML);
+    whitespace(root);
+    const glyphs = EXTRA_LONG_NOSE.map(([value, rect]) => {
+      const wrapper = append(root, node("div", XHTML, { display: "block", rect }));
+      let holder = append(wrapper, node("span", XHTML));
+      if (value === " ") {
+        holder = append(holder, node("span", XHTML));
+      }
+      append(holder, { nodeType: 3, nodeValue: value });
+      wrapper.textContent = value;
+      holder.textContent = value;
+      whitespace(root);
+      return wrapper;
+    });
+
+    joinLetteringRuns(documentWith(root));
+
+    assert.equal(textOf(root), "\nextra-long\n \nnose\n");
+    assert.deepEqual(
+      glyphs.map(continuesJoinedWord),
+      [...EXTRA_LONG_NOSE.keys()].map((index) => ![0, 10, 11].includes(index))
+    );
+  });
 
   it("keeps the drawn space between inline glyphs", () => {
     const root = node("div", XHTML);
