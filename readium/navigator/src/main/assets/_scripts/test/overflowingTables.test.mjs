@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import {
   OVERFLOWING_TABLE_ATTRIBUTE,
+  keepOverflowingTablesWrapped,
   wrapOverflowingTables,
 } from "../src/overflowingTables.mjs";
 
@@ -123,5 +124,82 @@ describe("wrapOverflowingTables", () => {
     wrapOverflowingTables(document);
 
     assert.deepEqual(document.styles, []);
+  });
+
+  it("keeps the page it was on when unwrapping shortened the chapter", () => {
+    const scroller = { scrollLeft: 1440, scrollTop: 0 };
+    const colonies = table(345, container(296, 11));
+    const unwrap = colonies.removeAttribute;
+    colonies.removeAttribute = (name) => {
+      unwrap(name);
+      scroller.scrollLeft = 1080;
+    };
+    const document = chapter([colonies]);
+    document.scrollingElement = scroller;
+
+    wrapOverflowingTables(document);
+
+    assert.equal(scroller.scrollLeft, 1440);
+  });
+});
+
+describe("keepOverflowingTablesWrapped", () => {
+  function reader() {
+    const sidebar = container(600, 11);
+    const colonies = table(345, sidebar);
+    const document = chapter([colonies]);
+    document.documentElement = {};
+    const listeners = {};
+    const observers = [];
+    const frames = [];
+    const window = {
+      MutationObserver: class {
+        constructor(callback) {
+          this.callback = callback;
+        }
+        observe(target, options) {
+          observers.push({ target, options, callback: this.callback });
+        }
+      },
+      addEventListener(type, listener) {
+        listeners[type] = listener;
+      },
+    };
+    keepOverflowingTablesWrapped(window, document, (frame) =>
+      frames.push(frame)
+    );
+    const nextFrame = () => frames.splice(0).forEach((frame) => frame());
+    return {
+      sidebar,
+      colonies,
+      document,
+      listeners,
+      observers,
+      frames,
+      nextFrame,
+    };
+  }
+
+  it("wraps at once, then again after a larger font narrows the column", () => {
+    const { sidebar, colonies, document, observers, nextFrame } = reader();
+    assert.equal(colonies.hasAttribute(OVERFLOWING_TABLE_ATTRIBUTE), false);
+
+    sidebar.clientWidth = 296;
+    observers[0].callback();
+    nextFrame();
+
+    assert.equal(observers[0].target, document.documentElement);
+    assert.deepEqual(observers[0].options.attributeFilter, ["style"]);
+    assert.equal(colonies.hasAttribute(OVERFLOWING_TABLE_ATTRIBUTE), true);
+  });
+
+  it("measures once per frame however many changes arrive", () => {
+    const { listeners, observers, frames } = reader();
+
+    listeners.resize();
+    listeners.load();
+    observers[0].callback();
+
+    assert.equal(frames.length, 1);
   });
 });
