@@ -72,6 +72,7 @@ internal fun Resource.injectHtml(
                         )
                     )
                 )
+                injectables.add(FIXED_LAYOUT_SELECTION_STYLE)
             } else {
                 content = try {
                     css.injectHtml(content)
@@ -128,6 +129,10 @@ internal fun injectFontDisplaySwap(css: String): String =
             "@font-face{font-display:swap;$body}"
         }
     }
+
+// RR-5834: a fixed-layout text layer hidden with a transparent colour shows in black once selected.
+internal const val FIXED_LAYOUT_SELECTION_STYLE: String =
+    "<style>::selection { color: inherit; background-color: Highlight; }</style>"
 
 private fun script(src: Url): String =
     """<script type="text/javascript" src="$src"></script>"""
