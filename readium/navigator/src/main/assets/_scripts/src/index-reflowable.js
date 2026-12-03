@@ -9,7 +9,7 @@
 import "./index";
 import { markImageOnlyParagraphs } from "./imageOnlyParagraphs.mjs";
 import { keepDropCapImageSizes } from "./dropCapImages.mjs";
-import { wrapOverflowingTables } from "./overflowingTables.mjs";
+import { keepOverflowingTablesWrapped } from "./overflowingTables.mjs";
 
 window.readium.isReflowable = true;
 
@@ -25,30 +25,5 @@ document.addEventListener("DOMContentLoaded", function () {
 
   markImageOnlyParagraphs(document);
   keepDropCapImageSizes(document);
-  wrapOverflowingTablesOnRelayout();
+  keepOverflowingTablesWrapped(window, document);
 });
-
-// Font size and spacing settings land in the root's style attribute, and a late font changes word widths.
-function wrapOverflowingTablesOnRelayout() {
-  var scheduled = false;
-  var wrap = function () {
-    if (scheduled) {
-      return;
-    }
-    scheduled = true;
-    requestAnimationFrame(function () {
-      scheduled = false;
-      wrapOverflowingTables(document);
-    });
-  };
-  wrapOverflowingTables(document);
-  new MutationObserver(wrap).observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ["style"],
-  });
-  window.addEventListener("load", wrap);
-  window.addEventListener("resize", wrap);
-  if (document.fonts) {
-    document.fonts.ready.then(wrap);
-  }
-}
