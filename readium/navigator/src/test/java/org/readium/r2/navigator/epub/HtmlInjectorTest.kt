@@ -65,14 +65,18 @@ class HtmlInjectorTest {
     fun `Fixed-layout pages keep the text colour of a selection`() {
         val html = injectInto(layout = "fixed")
 
-        assertTrue(html.contains(FIXED_LAYOUT_SELECTION_STYLE))
+        assertTrue(
+            html.contains(
+                "<style>@layer readium-fixed { ::selection { color: inherit; background-color: Highlight; } }</style>"
+            )
+        )
     }
 
     @Test
     fun `Reflowable pages leave the selection colour to ReadiumCSS`() {
         val html = injectInto(layout = "reflowable")
 
-        assertFalse(html.contains(FIXED_LAYOUT_SELECTION_STYLE))
+        assertFalse(html.contains("::selection"))
     }
 
     private fun injectInto(layout: String): String = runBlocking {
@@ -97,5 +101,5 @@ class HtmlInjectorTest {
             .decodeToString()
     }
 
-    private val baseHref = AbsoluteUrl("https://readium/assets/")!!
+    private val baseHref = checkNotNull(AbsoluteUrl("https://readium/assets/"))
 }

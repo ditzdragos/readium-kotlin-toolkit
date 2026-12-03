@@ -72,7 +72,7 @@ internal fun Resource.injectHtml(
                         )
                     )
                 )
-                injectables.add(FIXED_LAYOUT_SELECTION_STYLE)
+                injectables.add(style(FIXED_LAYOUT_SELECTION_CSS))
             } else {
                 content = try {
                     css.injectHtml(content)
@@ -91,14 +91,9 @@ internal fun Resource.injectHtml(
             // FIXME: This is a hack until proper LCP copy is implemented, see https://github.com/readium/kotlin-toolkit/issues/221
             if (disableSelectionWhenProtected && publication.isProtected) {
                 injectables.add(
-                    """
-                    <style>
-                    *:not(input):not(textarea) {
-                        user-select: none;
-                        -webkit-user-select: none;
-                    }
-                    </style>
-                """
+                    style(
+                        "*:not(input):not(textarea) { user-select: none; -webkit-user-select: none; }"
+                    )
                 )
             }
 
@@ -131,8 +126,12 @@ internal fun injectFontDisplaySwap(css: String): String =
     }
 
 // RR-5834: a fixed-layout text layer hidden with a transparent colour shows in black once selected.
-internal const val FIXED_LAYOUT_SELECTION_STYLE: String =
-    "<style>::selection { color: inherit; background-color: Highlight; }</style>"
+// Layered so any ::selection rule of the publication's own still wins.
+private const val FIXED_LAYOUT_SELECTION_CSS: String =
+    "@layer readium-fixed { ::selection { color: inherit; background-color: Highlight; } }"
+
+private fun style(css: String): String =
+    "<style>$css</style>"
 
 private fun script(src: Url): String =
     """<script type="text/javascript" src="$src"></script>"""
