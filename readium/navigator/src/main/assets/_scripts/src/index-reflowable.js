@@ -9,6 +9,7 @@
 import "./index";
 import { markImageOnlyParagraphs } from "./imageOnlyParagraphs.mjs";
 import { keepDropCapImageSizes } from "./dropCapImages.mjs";
+import { keepWrapShapeImageSizes } from "./wrapShapeImages.mjs";
 
 window.readium.isReflowable = true;
 
@@ -24,4 +25,5 @@ document.addEventListener("DOMContentLoaded", function () {
 
   markImageOnlyParagraphs(document);
   keepDropCapImageSizes(document);
+  keepWrapShapeImageSizes(document);
 });
