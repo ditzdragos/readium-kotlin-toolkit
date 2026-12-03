@@ -1,3 +1,5 @@
+import { oncePerFrame } from "./layoutBatching.mjs";
+
 export const OVERFLOWING_TABLE_ATTRIBUTE = "data-readium-overflowing-table";
 
 const STYLE_ID = "readium-overflowing-tables";
@@ -9,6 +11,9 @@ export function wrapOverflowingTables(document) {
     return;
   }
   addWrapRule(document);
+  var scroller = document.scrollingElement;
+  var scrollLeft = scroller ? scroller.scrollLeft : 0;
+  var scrollTop = scroller ? scroller.scrollTop : 0;
   for (var i = 0; i < tables.length; i++) {
     tables[i].removeAttribute(OVERFLOWING_TABLE_ATTRIBUTE);
   }
@@ -20,6 +25,28 @@ export function wrapOverflowingTables(document) {
   }
   for (var k = 0; k < overflowing.length; k++) {
     overflowing[k].setAttribute(OVERFLOWING_TABLE_ATTRIBUTE, "");
+  }
+  // Measured unwrapped, the chapter may lose its last page and clamp the scroll position.
+  if (scroller) {
+    scroller.scrollLeft = scrollLeft;
+    scroller.scrollTop = scrollTop;
+  }
+}
+
+// Font size and spacing settings land in the root's style attribute, and a late font changes word widths.
+export function keepOverflowingTablesWrapped(window, document, requestFrame) {
+  var wrap = oncePerFrame(function () {
+    wrapOverflowingTables(document);
+  }, requestFrame);
+  wrapOverflowingTables(document);
+  new window.MutationObserver(wrap).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["style"],
+  });
+  window.addEventListener("load", wrap);
+  window.addEventListener("resize", wrap);
+  if (document.fonts) {
+    document.fonts.ready.then(wrap);
   }
 }
 
