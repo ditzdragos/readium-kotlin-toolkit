@@ -1,40 +1,23 @@
-import {
-  hasPixelSize,
-  keepImageAttributeSizes,
-} from "./imageAttributeSizes.mjs";
-
-export const WRAP_SHAPE_IMAGE_ATTRIBUTE = "data-readium-wrap-shape-image";
-
-function wrapsTextAround(node, view, body) {
-  for (; node && node !== body; node = node.parentElement) {
-    var style = view.getComputedStyle(node);
-    if (style.float !== "none" && style.shapeOutside !== "none") {
-      return true;
-    }
+function floatsWithShapeInPixels(element, view) {
+  if (!element) {
+    return false;
   }
-  return false;
+  var style = view.getComputedStyle(element);
+  return (
+    style.float !== "none" &&
+    !style.shapeOutside.startsWith("url(") &&
+    /\dpx/.test(style.shapeOutside)
+  );
 }
 
-// A floated picture's text wrap is drawn for its attribute size, so at the image's natural size the text ran over it (RR-8349).
-export function keepWrapShapeImageSizes(document) {
+// A float's text wrap drawn in pixels fits its picture only at the picture's attribute size, so at natural size the text ran over it (RR-8349).
+export function wrapShapeImages(document) {
   var view = document.defaultView;
-  var images = Array.from(
+  return Array.from(
     document.querySelectorAll("img[width], img[height]")
   ).filter(
     (image) =>
-      hasPixelSize(image) && wrapsTextAround(image, view, document.body)
+      floatsWithShapeInPixels(image, view) ||
+      floatsWithShapeInPixels(image.parentElement, view)
   );
-  if (
-    images.length === 0 ||
-    !keepImageAttributeSizes(
-      document,
-      images,
-      `[${WRAP_SHAPE_IMAGE_ATTRIBUTE}]`
-    )
-  ) {
-    return;
-  }
-  for (var image of images) {
-    image.setAttribute(WRAP_SHAPE_IMAGE_ATTRIBUTE, "");
-  }
 }

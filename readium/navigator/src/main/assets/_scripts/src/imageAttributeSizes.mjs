@@ -1,45 +1,44 @@
-const PIXEL_LENGTH = /^\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*$/;
+export const ATTRIBUTE_SIZE_ATTRIBUTE = "data-readium-attribute-size";
 
-export function hasPixelSize(image) {
-  return ["width", "height"].some((dimension) =>
-    PIXEL_LENGTH.test(image.getAttribute(dimension) ?? "")
-  );
-}
+const PIXEL_LENGTH = /^[ \t]*(\d+(?:\.\d+)?)[ \t]*(?:px)?[ \t]*$/;
 
-// ReadiumCSS sizes every image `auto`, dropping the size its attributes give; the rules match ReadiumCSS's specificity so a publisher's own sizing still wins.
-export function keepImageAttributeSizes(document, images, scope) {
+// ReadiumCSS sizes every image `auto`, dropping the size its attributes give; the rules match ReadiumCSS's specificity so a publisher's own sizing still wins (RR-9318).
+export function keepImageAttributeSizes(document, images) {
   var readiumBefore = document.querySelector(
     'link[href$="ReadiumCSS-before.css"]'
   );
   if (!readiumBefore) {
-    return false;
+    return;
   }
   var rules = [];
-  for (var i = 0; i < images.length; i++) {
-    for (var dimension of ["width", "height"]) {
-      var rule = attributeSizeRule(
-        scope,
-        dimension,
-        images[i].getAttribute(dimension)
-      );
-      if (rule && !rules.includes(rule)) {
+  for (var image of images) {
+    var imageRules = ["width", "height"]
+      .map((dimension) =>
+        attributeSizeRule(dimension, image.getAttribute(dimension))
+      )
+      .filter((rule) => rule !== null);
+    if (imageRules.length === 0) {
+      continue;
+    }
+    image.setAttribute(ATTRIBUTE_SIZE_ATTRIBUTE, "");
+    for (var rule of imageRules) {
+      if (!rules.includes(rule)) {
         rules.push(rule);
       }
     }
   }
   if (rules.length === 0) {
-    return false;
+    return;
   }
   var style = document.createElement("style");
   style.textContent = rules.join("\n");
   readiumBefore.after(style);
-  return true;
 }
 
-function attributeSizeRule(scope, dimension, value) {
+function attributeSizeRule(dimension, value) {
   var length = PIXEL_LENGTH.exec(value ?? "");
   if (!length) {
     return null;
   }
-  return `img:where(${scope}):where([${dimension}="${value}"]) { ${dimension}: ${length[1]}px; }`;
+  return `img:where([${ATTRIBUTE_SIZE_ATTRIBUTE}]):where([${dimension}="${value}"]) { ${dimension}: ${length[1]}px; }`;
 }

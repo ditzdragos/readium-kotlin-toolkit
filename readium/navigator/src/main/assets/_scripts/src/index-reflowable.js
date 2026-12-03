@@ -8,8 +8,9 @@
 
 import "./index";
 import { markImageOnlyParagraphs } from "./imageOnlyParagraphs.mjs";
-import { keepDropCapImageSizes } from "./dropCapImages.mjs";
-import { keepWrapShapeImageSizes } from "./wrapShapeImages.mjs";
+import { keepImageAttributeSizes } from "./imageAttributeSizes.mjs";
+import { dropCapImages } from "./dropCapImages.mjs";
+import { wrapShapeImages } from "./wrapShapeImages.mjs";
 
 window.readium.isReflowable = true;
 
@@ -24,6 +25,8 @@ document.addEventListener("DOMContentLoaded", function () {
   document.head.appendChild(meta);
 
   markImageOnlyParagraphs(document);
-  keepDropCapImageSizes(document);
-  keepWrapShapeImageSizes(document);
+  keepImageAttributeSizes(document, [
+    ...dropCapImages(document),
+    ...wrapShapeImages(document),
+  ]);
 });
