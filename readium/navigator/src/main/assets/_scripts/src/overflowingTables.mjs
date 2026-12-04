@@ -61,33 +61,57 @@ export function keepTablesFitted(window, document, requestFrame) {
 
 // Cell text often has its own size, which a Readium setting pins with !important, so every element scales from its own size inline. Padding and borders don't shrink with the text, so one guess falls short; each retry closes most of the gap.
 function shrinkToFit(document, table, available) {
+  // A table inside a table already scaled with it.
+  if (overridden.has(table)) {
+    return;
+  }
   var view = document.defaultView;
   var elements = elementsOf(table);
   var fontSizes = elements.map(function (element) {
     return parseFloat(view.getComputedStyle(element).fontSize);
   });
+  var fullWidth = table.offsetWidth;
   var scale = 1;
   for (var attempt = 0; attempt < FIT_ATTEMPTS; attempt++) {
     scale = Math.max(SMALLEST_TABLE_SCALE, (scale * (available - 1)) / table.offsetWidth);
-    elements.forEach(function (element, index) {
-      override(element, "font-size", fontSizes[index] * scale + "px");
-    });
+    scaleText(elements, fontSizes, scale);
+    // A table with a width of its own doesn't narrow with its text.
+    if (attempt === 0 && table.offsetWidth >= fullWidth - 0.5) {
+      restore(elements, "font-size");
+      return;
+    }
     if (!overflows(table, available) || scale === SMALLEST_TABLE_SCALE) {
       break;
     }
+  }
+  if (overflows(table, available) && scale > SMALLEST_TABLE_SCALE) {
+    scaleText(elements, fontSizes, SMALLEST_TABLE_SCALE);
   }
   if (overflows(table, available)) {
     table.setAttribute(OVERFLOWING_TABLE_ATTRIBUTE, WRAP);
   }
 }
 
+function scaleText(elements, fontSizes, scale) {
+  elements.forEach(function (element, index) {
+    override(element, "font-size", fontSizes[index] * scale + "px");
+  });
+}
+
 // Older WebViews (Chrome 113) slice a row at the column edge instead of moving it, so a line of text straddles two pages. Padding the row's cells by the slice on the first page moves its text to the next one.
 function keepRowsWhole(document, table) {
   var view = document.defaultView;
+  if (table.getClientRects().length < 2) {
+    return;
+  }
   var rows = table.rows || [];
   for (var i = 0; i < rows.length; i++) {
     var fragments = rows[i].getClientRects();
-    if (fragments.length !== 2 || fragments[0].height + fragments[1].height > view.innerHeight) {
+    // The rest of a sliced row starts at the top of the next column, so the two fragments span a column's height.
+    if (
+      fragments.length !== 2 ||
+      fragments[0].height + fragments[1].height > fragments[0].bottom - fragments[1].top
+    ) {
       continue;
     }
     var slice = fragments[0].height;
@@ -112,6 +136,21 @@ function override(element, property, value) {
     });
   }
   element.style.setProperty(property, value, "important");
+}
+
+function restore(elements, property) {
+  elements.forEach(function (element) {
+    var originals = overridden.get(element);
+    var original = originals && originals.get(property);
+    if (!original) {
+      return;
+    }
+    element.style.setProperty(property, original.value, original.priority);
+    originals.delete(property);
+    if (originals.size === 0) {
+      overridden.delete(element);
+    }
+  });
 }
 
 function restoreOverrides() {

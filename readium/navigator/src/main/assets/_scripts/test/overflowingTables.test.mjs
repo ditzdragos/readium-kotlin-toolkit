@@ -50,7 +50,7 @@ function element(fontSize) {
 }
 
 // A table is `fixed` px of padding and borders plus its whole words, set in cell text of its own 20px size; "wrap" lets the words break to fit.
-function table(wordsWidth, container, { margin = 0, fixed = 24, rows = [] } = {}) {
+function table(wordsWidth, container, { margin = 0, fixed = 24, rows = [], pages = rows.length > 0 ? 2 : 1, inner } = {}) {
   const text = element("20px");
   const self = element("16px");
   Object.assign(self, {
@@ -60,7 +60,10 @@ function table(wordsWidth, container, { margin = 0, fixed = 24, rows = [] } = {}
     rows,
     querySelectorAll(selector) {
       assert.equal(selector, "*");
-      return [text];
+      return inner ? [text, inner, inner.text] : [text];
+    },
+    getClientRects() {
+      return Array.from({ length: pages }, () => ({}));
     },
   });
   return Object.defineProperty(self, "offsetWidth", {
@@ -78,13 +81,15 @@ function shrunk(table) {
   return table.text.style.getPropertyValue("font-size") !== "";
 }
 
-// A row the page edge sliced into `fragments` heights, in cells with `paddingTop` px of padding.
-function row(fragments, paddingTop = 2) {
+// A row the page edge sliced into `fragments` heights, in cells with `paddingTop` px of padding, in columns `column` px tall.
+function row(fragments, paddingTop = 2, column = 763) {
   const cell = Object.assign(element("16px"), { paddingTop });
   return {
     cells: [cell],
     getClientRects() {
-      return fragments.map((height) => ({ height }));
+      return fragments.map((height, index) =>
+        index === 0 ? { height, top: column - height, bottom: column } : { height, top: 0, bottom: height }
+      );
     },
   };
 }
@@ -188,6 +193,25 @@ describe("fitTables", () => {
     assert.equal(document.styles.length, 1);
   });
 
+  it("leaves the text of a table with a width of its own", () => {
+    const wide = table(345, container(296, 11), { fixed: 345 });
+
+    fitTables(chapter([wide]));
+
+    assert.equal(shrunk(wide), false);
+    assert.equal(wide.style.getPropertyValue("font-size"), "");
+    assert.equal(wide.hasAttribute(OVERFLOWING_TABLE_ATTRIBUTE), false);
+  });
+
+  it("scales a table inside an overflowing table once, with its outer table", () => {
+    const nested = table(345, container(200));
+    const outer = table(345, container(296, 11), { inner: nested });
+
+    fitTables(chapter([outer, nested]));
+
+    assert.equal(nested.text.style.getPropertyValue("font-size"), outer.text.style.getPropertyValue("font-size"));
+  });
+
   it("leaves a table in a container that has no width of its own", () => {
     const inline = table(345, container(0));
 
@@ -221,6 +245,22 @@ describe("fitTables", () => {
     fitTables(chapter([table(200, container(296), { rows: [tall] })]));
 
     assert.equal(tall.cells[0].style.getPropertyValue("padding-top"), "");
+  });
+
+  it("leaves a row taller than the column's text area where it is", () => {
+    const tall = row([400, 300], 2, 600);
+
+    fitTables(chapter([table(200, container(296), { rows: [tall] })]));
+
+    assert.equal(tall.cells[0].style.getPropertyValue("padding-top"), "");
+  });
+
+  it("measures no rows of a table on one page", () => {
+    const maryland = row([28, 22]);
+
+    fitTables(chapter([table(200, container(296), { rows: [maryland], pages: 1 })]));
+
+    assert.equal(maryland.cells[0].style.getPropertyValue("padding-top"), "");
   });
 
   it("gives a moved row its own padding back before measuring again", () => {
