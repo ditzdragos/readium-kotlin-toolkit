@@ -1,23 +1,39 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-
 import {
   OVERFLOWING_TABLE_ATTRIBUTE,
-  keepOverflowingTablesWrapped,
-  wrapOverflowingTables,
+  SMALLEST_TABLE_SCALE,
+  fitTables,
+  keepTablesFitted,
 } from "../src/overflowingTables.mjs";
 
-// A table's width is its whole words' width until it carries the attribute, which lets it wrap.
-function table(wordsWidth, container, { margin = 0 } = {}) {
+function style() {
+  const properties = new Map();
+  return {
+    setProperty(name, value, priority = "") {
+      if (value === "") {
+        properties.delete(name);
+      } else {
+        properties.set(name, { value, priority });
+      }
+    },
+    removeProperty(name) {
+      properties.delete(name);
+    },
+    getPropertyValue(name) {
+      return properties.get(name)?.value ?? "";
+    },
+    getPropertyPriority(name) {
+      return properties.get(name)?.priority ?? "";
+    },
+  };
+}
+
+function element(fontSize) {
   const attributes = new Map();
   return {
-    parentElement: container,
-    margin,
-    get offsetWidth() {
-      return attributes.has(OVERFLOWING_TABLE_ATTRIBUTE)
-        ? Math.min(wordsWidth, container.clientWidth)
-        : wordsWidth;
-    },
+    fontSize,
+    style: style(),
     setAttribute(name, value) {
       attributes.set(name, value);
     },
@@ -27,6 +43,49 @@ function table(wordsWidth, container, { margin = 0 } = {}) {
     hasAttribute(name) {
       return attributes.has(name);
     },
+    getAttribute(name) {
+      return attributes.get(name) ?? null;
+    },
+  };
+}
+
+// A table is `fixed` px of padding and borders plus its whole words, set in cell text of its own 20px size; "wrap" lets the words break to fit.
+function table(wordsWidth, container, { margin = 0, fixed = 24, rows = [] } = {}) {
+  const text = element("20px");
+  const self = element("16px");
+  Object.assign(self, {
+    parentElement: container,
+    margin,
+    text,
+    rows,
+    querySelectorAll(selector) {
+      assert.equal(selector, "*");
+      return [text];
+    },
+  });
+  return Object.defineProperty(self, "offsetWidth", {
+    get() {
+      if (self.getAttribute(OVERFLOWING_TABLE_ATTRIBUTE) === "wrap") {
+        return Math.min(wordsWidth, container.clientWidth);
+      }
+      const scale = parseFloat(text.style.getPropertyValue("font-size") || "20px") / 20;
+      return fixed + (wordsWidth - fixed) * scale;
+    },
+  });
+}
+
+function shrunk(table) {
+  return table.text.style.getPropertyValue("font-size") !== "";
+}
+
+// A row the page edge sliced into `fragments` heights, in cells with `paddingTop` px of padding.
+function row(fragments, paddingTop = 2) {
+  const cell = Object.assign(element("16px"), { paddingTop });
+  return {
+    cells: [cell],
+    getClientRects() {
+      return fragments.map((height) => ({ height }));
+    },
   };
 }
 
@@ -34,7 +93,7 @@ function container(clientWidth, padding = 0) {
   return { clientWidth, padding };
 }
 
-function chapter(tables) {
+function chapter(tables, innerHeight = 763) {
   const head = [];
   return {
     head: {
@@ -54,12 +113,15 @@ function chapter(tables) {
       return { tag, id: "", textContent: "" };
     },
     defaultView: {
+      innerHeight,
       getComputedStyle(element) {
         const padding = `${element.padding ?? 0}px`;
         const margin = `${element.margin ?? 0}px`;
         return {
+          fontSize: element.fontSize,
           paddingLeft: padding,
           paddingRight: padding,
+          paddingTop: `${element.paddingTop ?? 0}px`,
           marginLeft: margin,
           marginRight: margin,
         };
@@ -68,65 +130,113 @@ function chapter(tables) {
   };
 }
 
-describe("wrapOverflowingTables", () => {
-  it("lets a table wider than its sidebar wrap", () => {
+describe("fitTables", () => {
+  it("shrinks the text of a table wider than its sidebar until its whole words fit", () => {
     // "Who Was Betsy Ross?" (9780698187399): "The Thirteen Colonies" needs 345px in a 274px sidebar on a phone.
     const colonies = table(345, container(296, 11));
     const document = chapter([colonies]);
 
-    wrapOverflowingTables(document);
+    fitTables(document);
 
-    assert.equal(colonies.hasAttribute(OVERFLOWING_TABLE_ATTRIBUTE), true);
-    assert.equal(document.styles.length, 1);
-    assert.match(document.styles[0].textContent, /overflow-wrap: anywhere/);
+    const tableSize = parseFloat(colonies.style.getPropertyValue("font-size"));
+    const textSize = parseFloat(colonies.text.style.getPropertyValue("font-size"));
+    assert.equal(colonies.hasAttribute(OVERFLOWING_TABLE_ATTRIBUTE), false);
+    assert.equal(colonies.text.style.getPropertyPriority("font-size"), "important");
+    assert.ok(colonies.offsetWidth <= 274, `${colonies.offsetWidth}px`);
+    assert.ok(colonies.offsetWidth > 270, `${colonies.offsetWidth}px`);
+    assert.ok(textSize < 20 && textSize > 20 * SMALLEST_TABLE_SCALE, `${textSize}px`);
+    assert.ok(Math.abs(textSize / tableSize - 20 / 16) < 1e-9, `${textSize}px in ${tableSize}px`);
+  });
+
+  it("breaks words only in a table still too wide at the smallest text", () => {
+    const census = table(1000, container(296, 11));
+
+    fitTables(chapter([census]));
+
+    assert.equal(census.getAttribute(OVERFLOWING_TABLE_ATTRIBUTE), "wrap");
+    assert.equal(census.text.style.getPropertyValue("font-size"), `${20 * SMALLEST_TABLE_SCALE}px`);
   });
 
   it("keeps whole words in a table that fits", () => {
     const fits = table(300, container(320, 10));
 
-    wrapOverflowingTables(chapter([fits]));
+    fitTables(chapter([fits]));
 
-    assert.equal(fits.hasAttribute(OVERFLOWING_TABLE_ATTRIBUTE), false);
+    assert.equal(shrunk(fits), false);
   });
 
   it("counts the table's own side margins", () => {
     const indented = table(300, container(320), { margin: 15 });
 
-    wrapOverflowingTables(chapter([indented]));
+    fitTables(chapter([indented]));
 
-    assert.equal(indented.hasAttribute(OVERFLOWING_TABLE_ATTRIBUTE), true);
+    assert.equal(shrunk(indented), true);
   });
 
-  it("measures again without the wrap, so a larger page lets the words back together", () => {
+  it("measures again at full size, so a larger page gets its text back", () => {
     const sidebar = container(296, 11);
     const colonies = table(345, sidebar);
     const document = chapter([colonies]);
-    wrapOverflowingTables(document);
+    fitTables(document);
 
     sidebar.clientWidth = 600;
-    wrapOverflowingTables(document);
+    fitTables(document);
 
     assert.equal(colonies.hasAttribute(OVERFLOWING_TABLE_ATTRIBUTE), false);
+    assert.equal(colonies.style.getPropertyValue("font-size"), "");
+    assert.equal(colonies.text.style.getPropertyValue("font-size"), "");
     assert.equal(document.styles.length, 1);
   });
 
   it("leaves a table in a container that has no width of its own", () => {
     const inline = table(345, container(0));
 
-    wrapOverflowingTables(chapter([inline]));
+    fitTables(chapter([inline]));
 
-    assert.equal(inline.hasAttribute(OVERFLOWING_TABLE_ATTRIBUTE), false);
+    assert.equal(shrunk(inline), false);
   });
 
   it("adds no style to a chapter without tables", () => {
     const document = chapter([]);
 
-    wrapOverflowingTables(document);
+    fitTables(document);
 
     assert.deepEqual(document.styles, []);
   });
 
-  it("keeps the page it was on when unwrapping shortened the chapter", () => {
+  it("moves a row the page edge sliced onto the next page", () => {
+    // On a phone, "MARYLAND" came 28px from the bottom of the page and its second line straddled the edge.
+    const maryland = row([28, 22]);
+    const colonies = table(345, container(296, 11), { rows: [row([69]), maryland, row([50])] });
+
+    fitTables(chapter([colonies]));
+
+    assert.equal(maryland.cells[0].style.getPropertyValue("padding-top"), "30px");
+    assert.equal(maryland.cells[0].style.getPropertyPriority("padding-top"), "important");
+  });
+
+  it("leaves a row taller than a page where it is", () => {
+    const tall = row([500, 400]);
+
+    fitTables(chapter([table(200, container(296), { rows: [tall] })]));
+
+    assert.equal(tall.cells[0].style.getPropertyValue("padding-top"), "");
+  });
+
+  it("gives a moved row its own padding back before measuring again", () => {
+    const maryland = row([28, 22]);
+    maryland.cells[0].style.setProperty("padding-top", "4px");
+    const document = chapter([table(200, container(296), { rows: [maryland] })]);
+    fitTables(document);
+
+    maryland.getClientRects = () => [{ height: 50 }];
+    fitTables(document);
+
+    assert.equal(maryland.cells[0].style.getPropertyValue("padding-top"), "4px");
+    assert.equal(maryland.cells[0].style.getPropertyPriority("padding-top"), "");
+  });
+
+  it("keeps the page it was on when full-size text shortened the chapter", () => {
     const scroller = { scrollLeft: 1440, scrollTop: 0 };
     const colonies = table(345, container(296, 11));
     const unwrap = colonies.removeAttribute;
@@ -137,13 +247,13 @@ describe("wrapOverflowingTables", () => {
     const document = chapter([colonies]);
     document.scrollingElement = scroller;
 
-    wrapOverflowingTables(document);
+    fitTables(document);
 
     assert.equal(scroller.scrollLeft, 1440);
   });
 });
 
-describe("keepOverflowingTablesWrapped", () => {
+describe("keepTablesFitted", () => {
   function reader() {
     const sidebar = container(600, 11);
     const colonies = table(345, sidebar);
@@ -165,7 +275,7 @@ describe("keepOverflowingTablesWrapped", () => {
         listeners[type] = listener;
       },
     };
-    keepOverflowingTablesWrapped(window, document, (frame) =>
+    keepTablesFitted(window, document, (frame) =>
       frames.push(frame)
     );
     const nextFrame = () => frames.splice(0).forEach((frame) => frame());
@@ -180,9 +290,9 @@ describe("keepOverflowingTablesWrapped", () => {
     };
   }
 
-  it("wraps at once, then again after a larger font narrows the column", () => {
+  it("fits at once, then again after a larger font narrows the column", () => {
     const { sidebar, colonies, document, observers, nextFrame } = reader();
-    assert.equal(colonies.hasAttribute(OVERFLOWING_TABLE_ATTRIBUTE), false);
+    assert.equal(shrunk(colonies), false);
 
     sidebar.clientWidth = 296;
     observers[0].callback();
@@ -190,7 +300,7 @@ describe("keepOverflowingTablesWrapped", () => {
 
     assert.equal(observers[0].target, document.documentElement);
     assert.deepEqual(observers[0].options.attributeFilter, ["style"]);
-    assert.equal(colonies.hasAttribute(OVERFLOWING_TABLE_ATTRIBUTE), true);
+    assert.equal(shrunk(colonies), true);
   });
 
   it("measures once per frame however many changes arrive", () => {

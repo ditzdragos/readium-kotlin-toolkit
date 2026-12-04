@@ -1,32 +1,41 @@
 import { oncePerFrame } from "./layoutBatching.mjs";
 
 export const OVERFLOWING_TABLE_ATTRIBUTE = "data-readium-overflowing-table";
+export const SMALLEST_TABLE_SCALE = 0.6;
 
 const STYLE_ID = "readium-overflowing-tables";
+const WRAP = "wrap";
+const FIT_ATTEMPTS = 4;
+const overridden = new Map();
 
-// A table whose longest words are wider than its column spilled onto the next page, so reading aloud turned the page mid-row (RR-7683). Only such a table may break inside a word: one that fits keeps whole words.
-export function wrapOverflowingTables(document) {
+// Reading aloud only pages forward, so a table must read top to bottom across pages (RR-7683): one wider than its column gets smaller text until its whole words fit (words break only past the smallest size), and a row the page edge slices starts on the next page.
+export function fitTables(document) {
   var tables = document.querySelectorAll("table");
   if (tables.length === 0) {
     return;
   }
-  addWrapRule(document);
+  addFitRules(document);
   var scroller = document.scrollingElement;
   var scrollLeft = scroller ? scroller.scrollLeft : 0;
   var scrollTop = scroller ? scroller.scrollTop : 0;
+  restoreOverrides();
   for (var i = 0; i < tables.length; i++) {
     tables[i].removeAttribute(OVERFLOWING_TABLE_ATTRIBUTE);
   }
   var overflowing = [];
   for (var j = 0; j < tables.length; j++) {
-    if (overflowsItsContainer(document, tables[j])) {
-      overflowing.push(tables[j]);
+    var available = availableWidth(document, tables[j]);
+    if (overflows(tables[j], available)) {
+      overflowing.push({ table: tables[j], available: available });
     }
   }
   for (var k = 0; k < overflowing.length; k++) {
-    overflowing[k].setAttribute(OVERFLOWING_TABLE_ATTRIBUTE, "");
+    shrinkToFit(document, overflowing[k].table, overflowing[k].available);
   }
-  // Measured unwrapped, the chapter may lose its last page and clamp the scroll position.
+  for (var m = 0; m < tables.length; m++) {
+    keepRowsWhole(document, tables[m]);
+  }
+  // Measured at full size, the chapter may lose its last page and clamp the scroll position.
   if (scroller) {
     scroller.scrollLeft = scrollLeft;
     scroller.scrollTop = scrollTop;
@@ -34,45 +43,117 @@ export function wrapOverflowingTables(document) {
 }
 
 // Font size and spacing settings land in the root's style attribute, and a late font changes word widths.
-export function keepOverflowingTablesWrapped(window, document, requestFrame) {
-  var wrap = oncePerFrame(function () {
-    wrapOverflowingTables(document);
+export function keepTablesFitted(window, document, requestFrame) {
+  var fit = oncePerFrame(function () {
+    fitTables(document);
   }, requestFrame);
-  wrapOverflowingTables(document);
-  new window.MutationObserver(wrap).observe(document.documentElement, {
+  fitTables(document);
+  new window.MutationObserver(fit).observe(document.documentElement, {
     attributes: true,
     attributeFilter: ["style"],
   });
-  window.addEventListener("load", wrap);
-  window.addEventListener("resize", wrap);
+  window.addEventListener("load", fit);
+  window.addEventListener("resize", fit);
   if (document.fonts) {
-    document.fonts.ready.then(wrap);
+    document.fonts.ready.then(fit);
   }
 }
 
-function addWrapRule(document) {
+// Cell text often has its own size, which a Readium setting pins with !important, so every element scales from its own size inline. Padding and borders don't shrink with the text, so one guess falls short; each retry closes most of the gap.
+function shrinkToFit(document, table, available) {
+  var view = document.defaultView;
+  var elements = elementsOf(table);
+  var fontSizes = elements.map(function (element) {
+    return parseFloat(view.getComputedStyle(element).fontSize);
+  });
+  var scale = 1;
+  for (var attempt = 0; attempt < FIT_ATTEMPTS; attempt++) {
+    scale = Math.max(SMALLEST_TABLE_SCALE, (scale * (available - 1)) / table.offsetWidth);
+    elements.forEach(function (element, index) {
+      override(element, "font-size", fontSizes[index] * scale + "px");
+    });
+    if (!overflows(table, available) || scale === SMALLEST_TABLE_SCALE) {
+      break;
+    }
+  }
+  if (overflows(table, available)) {
+    table.setAttribute(OVERFLOWING_TABLE_ATTRIBUTE, WRAP);
+  }
+}
+
+// Older WebViews (Chrome 113) slice a row at the column edge instead of moving it, so a line of text straddles two pages. Padding the row's cells by the slice on the first page moves its text to the next one.
+function keepRowsWhole(document, table) {
+  var view = document.defaultView;
+  var rows = table.rows || [];
+  for (var i = 0; i < rows.length; i++) {
+    var fragments = rows[i].getClientRects();
+    if (fragments.length !== 2 || fragments[0].height + fragments[1].height > view.innerHeight) {
+      continue;
+    }
+    var slice = fragments[0].height;
+    var cells = rows[i].cells;
+    for (var j = 0; j < cells.length; j++) {
+      var padding = parseFloat(view.getComputedStyle(cells[j]).paddingTop) || 0;
+      override(cells[j], "padding-top", padding + slice + "px");
+    }
+  }
+}
+
+function override(element, property, value) {
+  var originals = overridden.get(element);
+  if (!originals) {
+    originals = new Map();
+    overridden.set(element, originals);
+  }
+  if (!originals.has(property)) {
+    originals.set(property, {
+      value: element.style.getPropertyValue(property),
+      priority: element.style.getPropertyPriority(property),
+    });
+  }
+  element.style.setProperty(property, value, "important");
+}
+
+function restoreOverrides() {
+  overridden.forEach(function (originals, element) {
+    originals.forEach(function (original, property) {
+      element.style.setProperty(property, original.value, original.priority);
+    });
+  });
+  overridden.clear();
+}
+
+function elementsOf(table) {
+  return [table].concat(Array.from(table.querySelectorAll("*")));
+}
+
+function addFitRules(document) {
   if (document.getElementById(STYLE_ID)) {
     return;
   }
   var style = document.createElement("style");
   style.id = STYLE_ID;
-  style.textContent = `table[${OVERFLOWING_TABLE_ATTRIBUTE}], table[${OVERFLOWING_TABLE_ATTRIBUTE}] * { overflow-wrap: anywhere; }`;
+  style.textContent = `table[${OVERFLOWING_TABLE_ATTRIBUTE}="${WRAP}"], table[${OVERFLOWING_TABLE_ATTRIBUTE}="${WRAP}"] * { overflow-wrap: anywhere; }`;
   document.head.appendChild(style);
 }
 
-function overflowsItsContainer(document, table) {
+function overflows(table, available) {
+  return available > 0 && table.offsetWidth > available + 0.5;
+}
+
+function availableWidth(document, table) {
   var container = table.parentElement;
   if (!container) {
-    return false;
+    return 0;
   }
   var view = document.defaultView;
   var box = view.getComputedStyle(container);
   var margins = view.getComputedStyle(table);
-  var available =
+  return (
     container.clientWidth -
     parseFloat(box.paddingLeft) -
     parseFloat(box.paddingRight) -
     parseFloat(margins.marginLeft) -
-    parseFloat(margins.marginRight);
-  return available > 0 && table.offsetWidth > available + 0.5;
+    parseFloat(margins.marginRight)
+  );
 }
