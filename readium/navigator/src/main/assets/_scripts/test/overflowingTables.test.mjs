@@ -251,6 +251,31 @@ describe("fitTables", () => {
     assert.equal(colonies.style.getPropertyValue("margin-top"), "28px");
   });
 
+  it("moves a sliced first row whole when the table's top margin collapses with the one above it", () => {
+    const colonies = table(200, container(296), { rows: [], pages: 2 });
+    const above = 16;
+    // A collapsed margin moves the table by how far its own margin exceeds the paragraph's bottom margin.
+    const header = row([28, 22]);
+    header.getClientRects = () => {
+      const left = 28 - Math.max(0, parseFloat(colonies.style.getPropertyValue("margin-top") || "0") - above);
+      return left > 0
+        ? [{ height: left, top: 763 - left, bottom: 763 }, { height: 22, top: 0, bottom: 22 }]
+        : [{ height: 50, top: 0, bottom: 50 }];
+    };
+    colonies.rows.push(header);
+    const document = chapter([colonies]);
+    document.defaultView.getComputedStyle = ((computed) => (element) => {
+      const style = computed(element);
+      return element === colonies
+        ? { ...style, marginTop: colonies.style.getPropertyValue("margin-top") || "0px" }
+        : style;
+    })(document.defaultView.getComputedStyle);
+
+    fitTables(document);
+
+    assert.equal(header.getClientRects().length, 1);
+  });
+
   it("grows no cell that spans into the sliced row", () => {
     const carolina = row([69]);
     carolina.cells[0].rowSpan = 2;

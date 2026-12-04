@@ -133,16 +133,12 @@ function keepRowsWhole(document, table) {
   var rows = table.rows || [];
   for (var i = 0; i < rows.length; i++) {
     var fragments = rows[i].getClientRects();
-    // The rest of a sliced row starts at the top of the next column, so the two fragments span a column's height.
-    if (
-      fragments.length !== 2 ||
-      fragments[0].height + fragments[1].height > fragments[0].bottom - fragments[1].top
-    ) {
+    if (!sliced(fragments)) {
       continue;
     }
     var slice = fragments[0].height;
     if (i === 0) {
-      grow(view, table, "margin-top", "marginTop", slice);
+      pushDown(view, table, rows[0]);
       continue;
     }
     var cells = rows[i - 1].cells;
@@ -151,6 +147,25 @@ function keepRowsWhole(document, table) {
         grow(view, cells[j], "padding-bottom", "paddingBottom", slice);
       }
     }
+  }
+}
+
+// The rest of a sliced row starts at the top of the next column, so the two fragments span a column's height.
+function sliced(fragments) {
+  return (
+    fragments.length === 2 &&
+    fragments[0].height + fragments[1].height <= fragments[0].bottom - fragments[1].top
+  );
+}
+
+// The table's top margin collapses with the margin above it, so one grow can move it less than the slice.
+function pushDown(view, table, row) {
+  for (var attempt = 0; attempt < 2; attempt++) {
+    var fragments = row.getClientRects();
+    if (!sliced(fragments)) {
+      return;
+    }
+    grow(view, table, "margin-top", "marginTop", fragments[0].height);
   }
 }
 
