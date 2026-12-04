@@ -18,6 +18,7 @@ export function fitTables(document) {
   var scroller = document.scrollingElement;
   var scrollLeft = scroller ? scroller.scrollLeft : 0;
   var scrollTop = scroller ? scroller.scrollTop : 0;
+  var before = fitState(tables);
   restoreOverrides();
   for (var i = 0; i < tables.length; i++) {
     tables[i].removeAttribute(OVERFLOWING_TABLE_ATTRIBUTE);
@@ -40,10 +41,32 @@ export function fitTables(document) {
     scroller.scrollLeft = scrollLeft;
     scroller.scrollTop = scrollTop;
   }
-  return true;
+  return !sameState(before, fitState(tables));
 }
 
-// Font size and spacing settings land in the root's style attribute, and a late font changes word widths. Refitting moves text within the same pages, which no resize reports, so decorations drawn over it are laid out again.
+function fitState(tables) {
+  var state = [];
+  overridden.forEach(function (originals, element) {
+    originals.forEach(function (original, property) {
+      state.push(element, property, element.style.getPropertyValue(property));
+    });
+  });
+  for (var i = 0; i < tables.length; i++) {
+    state.push(tables[i], OVERFLOWING_TABLE_ATTRIBUTE, tables[i].getAttribute(OVERFLOWING_TABLE_ATTRIBUTE));
+  }
+  return state;
+}
+
+function sameState(before, after) {
+  return (
+    before.length === after.length &&
+    before.every(function (value, index) {
+      return value === after[index];
+    })
+  );
+}
+
+// Font size and spacing settings land in the root's style attribute, and a late font changes word widths. A refit that changes the table moves text within the same pages, which no resize reports, so decorations drawn over it are laid out again.
 export function keepTablesFitted(window, document, layoutDecorations, requestFrame) {
   var fit = oncePerFrame(function () {
     if (fitTables(document)) {
@@ -101,7 +124,7 @@ function scaleText(elements, fontSizes, scale) {
   });
 }
 
-// Older WebViews (Chrome 113) slice a row at the column edge instead of moving it, so a line of text straddles two pages. Padding the row's cells by the slice on the first page moves its text to the next one.
+// Older WebViews (Chrome 113) slice a row at the column edge instead of moving it, then paint the rest of the row a slice below where its text reports itself, so read-aloud marks miss the words. Growing the row before it by the slice moves the whole row to the next column.
 function keepRowsWhole(document, table) {
   var view = document.defaultView;
   if (table.getClientRects().length < 2) {
@@ -118,12 +141,22 @@ function keepRowsWhole(document, table) {
       continue;
     }
     var slice = fragments[0].height;
-    var cells = rows[i].cells;
+    if (i === 0) {
+      grow(view, table, "margin-top", "marginTop", slice);
+      continue;
+    }
+    var cells = rows[i - 1].cells;
     for (var j = 0; j < cells.length; j++) {
-      var padding = parseFloat(view.getComputedStyle(cells[j]).paddingTop) || 0;
-      override(cells[j], "padding-top", padding + slice + "px");
+      if (!(cells[j].rowSpan > 1)) {
+        grow(view, cells[j], "padding-bottom", "paddingBottom", slice);
+      }
     }
   }
+}
+
+function grow(view, element, property, computedName, by) {
+  var current = parseFloat(view.getComputedStyle(element)[computedName]) || 0;
+  override(element, property, current + by + "px");
 }
 
 function override(element, property, value) {

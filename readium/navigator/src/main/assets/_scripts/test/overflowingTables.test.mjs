@@ -81,9 +81,9 @@ function shrunk(table) {
   return table.text.style.getPropertyValue("font-size") !== "";
 }
 
-// A row the page edge sliced into `fragments` heights, in cells with `paddingTop` px of padding, in columns `column` px tall.
-function row(fragments, paddingTop = 2, column = 763) {
-  const cell = Object.assign(element("16px"), { paddingTop });
+// A row the page edge sliced into `fragments` heights, in cells with `padding` px of padding, in columns `column` px tall.
+function row(fragments, padding = 2, column = 763) {
+  const cell = Object.assign(element("16px"), { paddingBottom: padding });
   return {
     cells: [cell],
     getClientRects() {
@@ -126,7 +126,8 @@ function chapter(tables, innerHeight = 763) {
           fontSize: element.fontSize,
           paddingLeft: padding,
           paddingRight: padding,
-          paddingTop: `${element.paddingTop ?? 0}px`,
+          paddingBottom: `${element.paddingBottom ?? 0}px`,
+          marginTop: `${element.marginTop ?? 0}px`,
           marginLeft: margin,
           marginRight: margin,
         };
@@ -228,52 +229,73 @@ describe("fitTables", () => {
     assert.deepEqual(document.styles, []);
   });
 
-  it("moves a row the page edge sliced onto the next page", () => {
-    // On a phone, "MARYLAND" came 28px from the bottom of the page and its second line straddled the edge.
-    const maryland = row([28, 22]);
-    const colonies = table(345, container(296, 11), { rows: [row([69]), maryland, row([50])] });
+  it("moves a row the page edge sliced onto the next page by growing the row before it", () => {
+    // On a phone, "DELAWARE" came 28px from the bottom of the page and its second line straddled the edge.
+    const carolina = row([69]);
+    const delaware = row([28, 22]);
+    const colonies = table(345, container(296, 11), { rows: [carolina, delaware, row([50])] });
 
     fitTables(chapter([colonies]));
 
-    assert.equal(maryland.cells[0].style.getPropertyValue("padding-top"), "30px");
-    assert.equal(maryland.cells[0].style.getPropertyPriority("padding-top"), "important");
+    assert.equal(carolina.cells[0].style.getPropertyValue("padding-bottom"), "30px");
+    assert.equal(carolina.cells[0].style.getPropertyPriority("padding-bottom"), "important");
+    assert.equal(delaware.cells[0].style.getPropertyValue("padding-bottom"), "");
+  });
+
+  it("moves a sliced first row with the table's top margin", () => {
+    const header = row([28, 22]);
+    const colonies = table(200, container(296), { rows: [header] });
+
+    fitTables(chapter([colonies]));
+
+    assert.equal(colonies.style.getPropertyValue("margin-top"), "28px");
+  });
+
+  it("grows no cell that spans into the sliced row", () => {
+    const carolina = row([69]);
+    carolina.cells[0].rowSpan = 2;
+
+    fitTables(chapter([table(200, container(296), { rows: [carolina, row([28, 22])] })]));
+
+    assert.equal(carolina.cells[0].style.getPropertyValue("padding-bottom"), "");
   });
 
   it("leaves a row taller than a page where it is", () => {
-    const tall = row([500, 400]);
+    const before = row([69]);
 
-    fitTables(chapter([table(200, container(296), { rows: [tall] })]));
+    fitTables(chapter([table(200, container(296), { rows: [before, row([500, 400])] })]));
 
-    assert.equal(tall.cells[0].style.getPropertyValue("padding-top"), "");
+    assert.equal(before.cells[0].style.getPropertyValue("padding-bottom"), "");
   });
 
   it("leaves a row taller than the column's text area where it is", () => {
-    const tall = row([400, 300], 2, 600);
+    const before = row([69], 2, 600);
 
-    fitTables(chapter([table(200, container(296), { rows: [tall] })]));
+    fitTables(chapter([table(200, container(296), { rows: [before, row([400, 300], 2, 600)] })]));
 
-    assert.equal(tall.cells[0].style.getPropertyValue("padding-top"), "");
+    assert.equal(before.cells[0].style.getPropertyValue("padding-bottom"), "");
   });
 
   it("measures no rows of a table on one page", () => {
-    const maryland = row([28, 22]);
+    const before = row([69]);
 
-    fitTables(chapter([table(200, container(296), { rows: [maryland], pages: 1 })]));
+    fitTables(chapter([table(200, container(296), { rows: [before, row([28, 22])], pages: 1 })]));
 
-    assert.equal(maryland.cells[0].style.getPropertyValue("padding-top"), "");
+    assert.equal(before.cells[0].style.getPropertyValue("padding-bottom"), "");
   });
 
-  it("gives a moved row its own padding back before measuring again", () => {
+  it("gives a grown row its own padding back before measuring again", () => {
+    const before = row([69]);
+    before.cells[0].style.setProperty("padding-bottom", "4px");
     const maryland = row([28, 22]);
-    maryland.cells[0].style.setProperty("padding-top", "4px");
-    const document = chapter([table(200, container(296), { rows: [maryland] })]);
+    const document = chapter([table(200, container(296), { rows: [before, maryland] })]);
     fitTables(document);
 
     maryland.getClientRects = () => [{ height: 50 }];
     fitTables(document);
 
-    assert.equal(maryland.cells[0].style.getPropertyValue("padding-top"), "4px");
-    assert.equal(maryland.cells[0].style.getPropertyPriority("padding-top"), "");
+    assert.equal(before.cells[0].style.getPropertyValue("padding-bottom"), "4px");
+    assert.equal(before.cells[0].style.getPropertyPriority("padding-bottom"), "");
   });
 
   it("keeps the page it was on when full-size text shortened the chapter", () => {
@@ -353,6 +375,18 @@ describe("keepTablesFitted", () => {
 
     sidebar.clientWidth = 296;
     observers[0].callback();
+    nextFrame();
+
+    assert.deepEqual(layouts, ["decorations"]);
+  });
+
+  it("leaves decorations alone when a refit changes nothing", () => {
+    const { sidebar, listeners, observers, layouts, nextFrame } = reader();
+    sidebar.clientWidth = 296;
+    observers[0].callback();
+    nextFrame();
+
+    listeners.resize();
     nextFrame();
 
     assert.deepEqual(layouts, ["decorations"]);
