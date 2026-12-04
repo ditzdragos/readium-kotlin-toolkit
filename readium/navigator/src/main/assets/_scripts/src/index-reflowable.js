@@ -12,6 +12,7 @@ import { keepImageAttributeSizes } from "./imageAttributeSizes.mjs";
 import { dropCapImages } from "./dropCapImages.mjs";
 import { wrapShapeImages } from "./wrapShapeImages.mjs";
 import { keepTablesFitted } from "./overflowingTables.mjs";
+import { requestGroupsLayout } from "./decorator";
 
 window.readium.isReflowable = true;
 
@@ -30,5 +31,5 @@ document.addEventListener("DOMContentLoaded", function () {
     ...dropCapImages(document),
     ...wrapShapeImages(document),
   ]);
-  keepTablesFitted(window, document);
+  keepTablesFitted(window, document, requestGroupsLayout);
 });

@@ -126,7 +126,7 @@ function pageNumberLog(...args) {
   }
 }
 
-function requestGroupsLayout() {
+export function requestGroupsLayout() {
   if (relayoutScheduled) {
     return;
   }

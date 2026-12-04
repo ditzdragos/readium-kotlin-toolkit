@@ -294,10 +294,11 @@ describe("fitTables", () => {
 });
 
 describe("keepTablesFitted", () => {
-  function reader() {
+  function reader(tables = null) {
     const sidebar = container(600, 11);
     const colonies = table(345, sidebar);
-    const document = chapter([colonies]);
+    const document = chapter(tables ?? [colonies]);
+    const layouts = [];
     document.documentElement = {};
     const listeners = {};
     const observers = [];
@@ -315,8 +316,11 @@ describe("keepTablesFitted", () => {
         listeners[type] = listener;
       },
     };
-    keepTablesFitted(window, document, (frame) =>
-      frames.push(frame)
+    keepTablesFitted(
+      window,
+      document,
+      () => layouts.push("decorations"),
+      (frame) => frames.push(frame)
     );
     const nextFrame = () => frames.splice(0).forEach((frame) => frame());
     return {
@@ -326,6 +330,7 @@ describe("keepTablesFitted", () => {
       listeners,
       observers,
       frames,
+      layouts,
       nextFrame,
     };
   }
@@ -341,6 +346,25 @@ describe("keepTablesFitted", () => {
     assert.equal(observers[0].target, document.documentElement);
     assert.deepEqual(observers[0].options.attributeFilter, ["style"]);
     assert.equal(shrunk(colonies), true);
+  });
+
+  it("lays decorations out again after a refit moves the table's text", () => {
+    const { sidebar, observers, layouts, nextFrame } = reader();
+
+    sidebar.clientWidth = 296;
+    observers[0].callback();
+    nextFrame();
+
+    assert.deepEqual(layouts, ["decorations"]);
+  });
+
+  it("leaves decorations alone in a chapter without tables", () => {
+    const { listeners, layouts, nextFrame } = reader([]);
+
+    listeners.resize();
+    nextFrame();
+
+    assert.deepEqual(layouts, []);
   });
 
   it("measures once per frame however many changes arrive", () => {

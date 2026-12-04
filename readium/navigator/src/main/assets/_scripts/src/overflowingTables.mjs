@@ -12,7 +12,7 @@ const overridden = new Map();
 export function fitTables(document) {
   var tables = document.querySelectorAll("table");
   if (tables.length === 0) {
-    return;
+    return false;
   }
   addFitRules(document);
   var scroller = document.scrollingElement;
@@ -40,12 +40,15 @@ export function fitTables(document) {
     scroller.scrollLeft = scrollLeft;
     scroller.scrollTop = scrollTop;
   }
+  return true;
 }
 
-// Font size and spacing settings land in the root's style attribute, and a late font changes word widths.
-export function keepTablesFitted(window, document, requestFrame) {
+// Font size and spacing settings land in the root's style attribute, and a late font changes word widths. Refitting moves text within the same pages, which no resize reports, so decorations drawn over it are laid out again.
+export function keepTablesFitted(window, document, layoutDecorations, requestFrame) {
   var fit = oncePerFrame(function () {
-    fitTables(document);
+    if (fitTables(document)) {
+      layoutDecorations();
+    }
   }, requestFrame);
   fitTables(document);
   new window.MutationObserver(fit).observe(document.documentElement, {
