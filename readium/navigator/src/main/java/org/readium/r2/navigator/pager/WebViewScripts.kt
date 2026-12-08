@@ -46,6 +46,18 @@ internal object WebViewScripts {
     """.trimIndent()
 
     /**
+     * Paints the canvas outside a fixed-layout page's box white, like the web view, when the page
+     * leaves `<html>` transparent; otherwise the body's colour fills it, as DK's grey does mid-resize.
+     */
+    val whiteCanvasScript: String = """
+        (function() {
+            var root = document.documentElement;
+            if (getComputedStyle(root).backgroundColor !== 'rgba(0, 0, 0, 0)') { return; }
+            root.style.backgroundColor = '#fff';
+        })();
+    """.trimIndent()
+
+    /**
      * Restates a fixed-layout page's scale as `initial-scale` on its own viewport meta, which is
      * what makes it refit — Chromium resolves `loadWithOverviewMode` only once. No-op when the page
      * is already at that scale, so a correct fit is never disturbed. `minimum-scale` lifts

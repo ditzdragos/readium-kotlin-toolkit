@@ -451,7 +451,11 @@ internal class R2WebView(context: Context, attrs: AttributeSet) : R2BasicWebView
         return ii
     }
 
+    /** Called with the new width before Chromium hears of it, so a refit lands in the resize's frame. */
+    internal var onSizeChanging: ((width: Int) -> Unit)? = null
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        onSizeChanging?.invoke(w)
         super.onSizeChanged(w, h, oldw, oldh)
 
         // Make sure scroll position is set correctly.

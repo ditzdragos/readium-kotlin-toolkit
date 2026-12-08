@@ -137,6 +137,7 @@ internal class R2EpubPageFragment : Fragment() {
             if (view == null) return
             ReadiumTrace.endAsync(ReadiumTrace.PAGE_LOAD, System.identityHashCode(view))
             view.evaluateJavascript(WebViewScripts.disableTextDragScript, null)
+            if (fixedLayout) view.evaluateJavascript(WebViewScripts.whiteCanvasScript, null)
             // Handle loading state based on which web view finished loading
             when (view) {
                 webView -> {
@@ -405,11 +406,7 @@ internal class R2EpubPageFragment : Fragment() {
         params.dimensionRatio =
             String.format(Locale.ROOT, "%.5f:%.5f", viewport.width, viewport.height)
         webView.layoutParams = params
-        webView.addOnLayoutChangeListener { view, l, t, r, b, oldL, oldT, oldR, oldB ->
-            if (r - l != oldR - oldL || b - t != oldB - oldT) {
-                applyFixedLayoutScale(view as R2WebView, viewport)
-            }
-        }
+        webView.onSizeChanging = { width -> applyFixedLayoutScale(webView, viewport, width) }
         return viewport
     }
 
@@ -418,10 +415,14 @@ internal class R2EpubPageFragment : Fragment() {
      * keeps that scale through every later resize. The web view already has the page's ratio, so
      * fitting width is a contain fit and the scale is one width over the other.
      */
-    private fun applyFixedLayoutScale(webView: R2WebView, viewport: FixedLayoutViewport) {
+    private fun applyFixedLayoutScale(
+        webView: R2WebView,
+        viewport: FixedLayoutViewport,
+        width: Int = webView.width,
+    ) {
         val density = resources.displayMetrics.density
-        if (webView.width <= 0 || density <= 0f) return
-        val scale = webView.width / density / viewport.width
+        if (width <= 0 || density <= 0f) return
+        val scale = width / density / viewport.width
         webView.evaluateJavascript(
             WebViewScripts.getFixedLayoutScaleScript(viewport.width, viewport.height, scale),
             null
