@@ -74,6 +74,19 @@ function startsOwnSegment(style) {
   return style.display !== "inline" && style.cssFloat === "none";
 }
 
+function isFloated(style) {
+  return Boolean(style) && style.cssFloat !== "none";
+}
+
+function continuesFloatedCap(previousStyle, currentStyle) {
+  return (
+    isFloated(previousStyle) &&
+    currentStyle.display === "inline-block" &&
+    currentStyle.position !== "absolute" &&
+    currentStyle.position !== "fixed"
+  );
+}
+
 function fontSizeOf(style) {
   return (style && parseFloat(style.fontSize)) || 0;
 }
@@ -83,14 +96,18 @@ function fontSizeOf(style) {
  * can say whether a new segment starts between them. Spans that share the
  * line flow, such as a floated drop cap and the rest of its word
  * (`<span class="big">B</span><span>onjour!</span>`, RR-9252), are written
- * as one word and keep the page's own whitespace.
+ * as one word and keep the page's own whitespace. So is a floated cap whose
+ * word goes on in an inline block (RR-8795); other inline blocks can be sized
+ * to their own line, so they still start a segment.
  */
 function needsSpacing(previousSpan, currentSpan, styleOf) {
   if (!isPlaced(previousSpan) && !isPlaced(currentSpan)) {
-    return (
-      startsOwnSegment(styleOf(previousSpan)) ||
-      startsOwnSegment(styleOf(currentSpan))
-    );
+    const previousStyle = styleOf(previousSpan);
+    const currentStyle = styleOf(currentSpan);
+    if (currentStyle && continuesFloatedCap(previousStyle, currentStyle)) {
+      return false;
+    }
+    return startsOwnSegment(previousStyle) || startsOwnSegment(currentStyle);
   }
   const currentBottom = parseFloat(
     inlineStyleValue(currentSpan, "bottom") || "0"

@@ -330,6 +330,24 @@ describe("spansNeedingSpacing between unplaced spans", () => {
 
     assert.deepEqual(spansNeedingSpacing(root.childNodes), [next]);
   });
+
+  it("joins a floated cap to an inline block holding the rest of its word", () => {
+    const root = parent();
+    rendered(span({}, root, "V"), { display: "block", cssFloat: "left" });
+    rendered(span({}, root, "ernestra"), { display: "inline-block" });
+
+    assert.deepEqual(spansNeedingSpacing(root.childNodes), []);
+  });
+
+  it("separates two inline blocks", () => {
+    const root = parent();
+    rendered(span({}, root, "African"), { display: "inline-block" });
+    const next = rendered(span({}, root, "elephant"), {
+      display: "inline-block",
+    });
+
+    assert.deepEqual(spansNeedingSpacing(root.childNodes), [next]);
+  });
 });
 
 describe("processSpansForTextSpacing", () => {
@@ -342,6 +360,18 @@ describe("processSpansForTextSpacing", () => {
     processSpansForTextSpacing(documentOf(root));
 
     assert.equal(textContentOf(root), "Bonjour! I see you are staring at me!");
+  });
+
+  it("extracts a drop-cap word whose rest is an inline block as one word", () => {
+    // The shape "Star Wars: The High Republic: Out of the Shadows" (9781368063203) ships on chapter one (RR-8795).
+    const root = parent();
+    rendered(span({}, root, "V"), { display: "block", cssFloat: "left" });
+    rendered(span({}, root, "ernestra Rwoh"), { display: "inline-block" });
+    textNode(" closed her eyes", root);
+
+    processSpansForTextSpacing(documentOf(root));
+
+    assert.equal(textContentOf(root), "Vernestra Rwoh closed her eyes");
   });
 
   it("extracts the last word of a line high on a page apart from the next line", () => {
