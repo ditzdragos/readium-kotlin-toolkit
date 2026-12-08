@@ -330,6 +330,24 @@ describe("spansNeedingSpacing between unplaced spans", () => {
 
     assert.deepEqual(spansNeedingSpacing(root.childNodes), [next]);
   });
+
+  it("joins a floated cap to an inline block holding the rest of its word", () => {
+    const root = parent();
+    rendered(span({}, root, "V"), { display: "block", cssFloat: "left" });
+    rendered(span({}, root, "ernestra"), { display: "inline-block" });
+
+    assert.deepEqual(spansNeedingSpacing(root.childNodes), []);
+  });
+
+  it("separates two inline blocks", () => {
+    const root = parent();
+    rendered(span({}, root, "African"), { display: "inline-block" });
+    const next = rendered(span({}, root, "elephant"), {
+      display: "inline-block",
+    });
+
+    assert.deepEqual(spansNeedingSpacing(root.childNodes), [next]);
+  });
 });
 
 describe("processSpansForTextSpacing", () => {
