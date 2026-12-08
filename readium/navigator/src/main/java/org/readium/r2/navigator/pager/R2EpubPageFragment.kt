@@ -12,6 +12,7 @@
 package org.readium.r2.navigator.pager
 
 import android.annotation.SuppressLint
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PointF
 import android.graphics.RectF
@@ -28,6 +29,7 @@ import android.webkit.WebView
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.os.BundleCompat
 import androidx.core.view.doOnLayout
+import androidx.core.view.doOnPreDraw
 import androidx.core.view.postDelayed
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
@@ -422,6 +424,26 @@ internal class R2EpubPageFragment : Fragment() {
             WebViewScripts.getFixedLayoutScaleScript(viewport.width, viewport.height, scale),
             null
         )
+    }
+
+    /**
+     * A density change alone keeps the web views' pixel size, so their layout listeners never fire
+     * and the page stays at the old density's scale, cropped or shrunk.
+     */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (viewDestroyed) return
+        refitAfterLayout(webView, viewport)
+        refitAfterLayout(webViewRight, rightViewport)
+    }
+
+    private fun refitAfterLayout(webView: R2WebView?, viewport: FixedLayoutViewport?) {
+        if (webView == null || viewport == null) return
+        webView.doOnPreDraw {
+            if (viewDestroyed) return@doOnPreDraw
+            webView.resyncViewSizeAfterDensityChange()
+            applyFixedLayoutScale(webView, viewport)
+        }
     }
 
     /**

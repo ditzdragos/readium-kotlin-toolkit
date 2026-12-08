@@ -460,6 +460,11 @@ internal class R2WebView(context: Context, attrs: AttributeSet) : R2BasicWebView
         }
     }
 
+    /** Chromium keeps the old CSS view size after a density-only change, as the pixel size is unchanged. */
+    fun resyncViewSizeAfterDensityChange() {
+        if (width > 0 && height > 0) super.onSizeChanged(width, height, width, height)
+    }
+
     private fun recomputeScrollPosition(width: Int, oldWidth: Int, margin: Int, oldMargin: Int) {
         val clientWidth = getClientWidth() ?: return
         val scroller = mScroller
