@@ -103,6 +103,7 @@ internal class R2EpubPageFragment : Fragment() {
 
     private lateinit var containerView: View
     private var viewDestroyed = false
+    private var densityDpi = Configuration.DENSITY_DPI_UNDEFINED
     private val viewModel: EpubNavigatorViewModel by viewModels(
         ownerProducer = { requireParentFragment() }
     )
@@ -291,6 +292,7 @@ internal class R2EpubPageFragment : Fragment() {
 
         containerView = inflater.inflate(layoutRes, container, false)
         viewDestroyed = false
+        densityDpi = resources.configuration.densityDpi
 
         this.webView = containerView.findViewById(R.id.webView)
 
@@ -432,17 +434,17 @@ internal class R2EpubPageFragment : Fragment() {
      */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (viewDestroyed) return
-        refitAfterLayout(webView, viewport)
-        refitAfterLayout(webViewRight, rightViewport)
+        if (viewDestroyed || !fixedLayout || newConfig.densityDpi == densityDpi) return
+        densityDpi = newConfig.densityDpi
+        webView?.let { refitAfterLayout(it) { viewport } }
+        webViewRight?.let { refitAfterLayout(it) { rightViewport } }
     }
 
-    private fun refitAfterLayout(webView: R2WebView?, viewport: FixedLayoutViewport?) {
-        if (webView == null || viewport == null) return
+    private fun refitAfterLayout(webView: R2WebView, viewport: () -> FixedLayoutViewport?) {
         webView.doOnPreDraw {
             if (viewDestroyed) return@doOnPreDraw
             webView.resyncViewSizeAfterDensityChange()
-            applyFixedLayoutScale(webView, viewport)
+            viewport()?.let { applyFixedLayoutScale(webView, it) }
         }
     }
 

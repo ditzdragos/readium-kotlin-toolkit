@@ -460,8 +460,11 @@ internal class R2WebView(context: Context, attrs: AttributeSet) : R2BasicWebView
         }
     }
 
-    /** Chromium keeps the old CSS view size after a density-only change, as the pixel size is unchanged. */
-    fun resyncViewSizeAfterDensityChange() {
+    /**
+     * Chromium keeps the old CSS view size after a density-only change, as the pixel size is unchanged.
+     * Calls WebView's `onSizeChanged` directly: the width is unchanged, so this class's scroll recompute is skipped.
+     */
+    internal fun resyncViewSizeAfterDensityChange() {
         if (width > 0 && height > 0) super.onSizeChanged(width, height, width, height)
     }
 
