@@ -71,7 +71,7 @@ function startsOwnSegment(style) {
   if (style.position === "absolute" || style.position === "fixed") {
     return true;
   }
-  return style.display !== "inline" && style.cssFloat === "none";
+  return !style.display.startsWith("inline") && style.cssFloat === "none";
 }
 
 function fontSizeOf(style) {
@@ -82,8 +82,9 @@ function fontSizeOf(style) {
  * Two unplaced spans have no coordinates to compare, so only how they render
  * can say whether a new segment starts between them. Spans that share the
  * line flow, such as a floated drop cap and the rest of its word
- * (`<span class="big">B</span><span>onjour!</span>`, RR-9252), are written
- * as one word and keep the page's own whitespace.
+ * (`<span class="big">B</span><span>onjour!</span>`, RR-9252), or an inline
+ * block holding the rest of the word (RR-8795), are written as one word and
+ * keep the page's own whitespace.
  */
 function needsSpacing(previousSpan, currentSpan, styleOf) {
   if (!isPlaced(previousSpan) && !isPlaced(currentSpan)) {

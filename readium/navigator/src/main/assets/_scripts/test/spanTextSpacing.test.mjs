@@ -344,6 +344,18 @@ describe("processSpansForTextSpacing", () => {
     assert.equal(textContentOf(root), "Bonjour! I see you are staring at me!");
   });
 
+  it("extracts a drop-cap word whose rest is an inline block as one word", () => {
+    // The shape "Star Wars: The High Republic: Out of the Shadows" (9781368063203) ships on chapter one (RR-8795).
+    const root = parent();
+    rendered(span({}, root, "V"), { display: "block", cssFloat: "left" });
+    rendered(span({}, root, "ernestra Rwoh"), { display: "inline-block" });
+    textNode(" closed her eyes", root);
+
+    processSpansForTextSpacing(documentOf(root));
+
+    assert.equal(textContentOf(root), "Vernestra Rwoh closed her eyes");
+  });
+
   it("extracts the last word of a line high on a page apart from the next line", () => {
     // The shape "Casper and Daisy's Big Day at the Park" (9780744057850) ships on page012 (RR-6413).
     const root = parent();
