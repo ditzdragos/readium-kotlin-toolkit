@@ -46,13 +46,20 @@ internal object WebViewScripts {
     """.trimIndent()
 
     /**
-     * Paints the canvas outside a fixed-layout page's box white, like the web view, when the page
-     * leaves `<html>` transparent; otherwise the body's colour fills it, as DK's grey does mid-resize.
+     * Paints a transparent `<html>` white, so a body background no longer floods the canvas outside
+     * the page box mid-resize. Skipped when the body's own box wouldn't still cover the page.
      */
     val whiteCanvasScript: String = """
         (function() {
-            var root = document.documentElement;
-            if (getComputedStyle(root).backgroundColor !== 'rgba(0, 0, 0, 0)') { return; }
+            var none = function(s) {
+                return s.backgroundColor === 'rgba(0, 0, 0, 0)' && s.backgroundImage === 'none';
+            };
+            var root = document.documentElement, body = document.body;
+            if (!none(getComputedStyle(root))) { return; }
+            if (body && !none(getComputedStyle(body))) {
+                var r = body.getBoundingClientRect();
+                if (r.left > 0.5 || r.top > 0.5 || r.right < innerWidth - 4 || r.bottom < innerHeight - 4) { return; }
+            }
             root.style.backgroundColor = '#fff';
         })();
     """.trimIndent()

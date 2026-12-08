@@ -117,10 +117,6 @@ internal class R2EpubPageFragment : Fragment() {
     // Sticky: the release can arrive while the page box is still being read.
     private var deferredLoadReleased = false
 
-    // Held for the life of the view so the fit can be restated on every resize.
-    private var viewport: FixedLayoutViewport? = null
-    private var rightViewport: FixedLayoutViewport? = null
-
     private var webViewClient = object : WebViewClientCompat() {
         override fun shouldOverrideUrlLoading(
             view: WebView,
@@ -137,12 +133,14 @@ internal class R2EpubPageFragment : Fragment() {
             if (view == null) return
             ReadiumTrace.endAsync(ReadiumTrace.PAGE_LOAD, System.identityHashCode(view))
             view.evaluateJavascript(WebViewScripts.disableTextDragScript, null)
-            if (fixedLayout) view.evaluateJavascript(WebViewScripts.whiteCanvasScript, null)
+            if (fixedLayout) {
+                view.evaluateJavascript(WebViewScripts.whiteCanvasScript, null)
+                (view as? R2WebView)?.refit()
+            }
             // Handle loading state based on which web view finished loading
             when (view) {
                 webView -> {
                     isLoading = false
-                    viewport?.let { applyFixedLayoutScale(view as R2WebView, it) }
                     this@R2EpubPageFragment.onPageFinished() // Call the fragment's onPageFinished
                     link?.let {
                         webView?.listener?.onResourceLoaded(webView!!, it)
@@ -166,7 +164,6 @@ internal class R2EpubPageFragment : Fragment() {
 
                 webViewRight -> {
                     isLoadingRight = false
-                    rightViewport?.let { applyFixedLayoutScale(view as R2WebView, it) }
                     rightLink?.let {
                         webViewRight?.listener?.onResourceLoaded(webViewRight!!, it)
                     }
@@ -377,11 +374,9 @@ internal class R2EpubPageFragment : Fragment() {
      * turns `loadWithOverviewMode`'s width-only fit into a contain fit.
      */
     private suspend fun applyFixedLayoutAspectRatio() {
-        viewport = webView?.let { view ->
-            resourceUrl?.let { applyAspectRatio(view, fixedLayoutViewport(it)) }
-        }
-        rightViewport = webViewRight?.let { view ->
-            rightResourceUrl?.let { applyAspectRatio(view, fixedLayoutViewport(it)) }
+        webView?.let { view -> applyAspectRatio(view, resourceUrl?.let { fixedLayoutViewport(it) }) }
+        webViewRight?.let { view ->
+            applyAspectRatio(view, rightResourceUrl?.let { fixedLayoutViewport(it) })
         }
     }
 
@@ -397,17 +392,14 @@ internal class R2EpubPageFragment : Fragment() {
         }
 
     /** Leaves the web view filling its slot when the page declares no usable box. */
-    private fun applyAspectRatio(
-        webView: R2WebView,
-        viewport: FixedLayoutViewport?,
-    ): FixedLayoutViewport? {
-        if (viewport == null) return null
-        val params = webView.layoutParams as? ConstraintLayout.LayoutParams ?: return null
+    private fun applyAspectRatio(webView: R2WebView, viewport: FixedLayoutViewport?) {
+        webView.fitToWidth = null
+        if (viewport == null) return
+        val params = webView.layoutParams as? ConstraintLayout.LayoutParams ?: return
         params.dimensionRatio =
             String.format(Locale.ROOT, "%.5f:%.5f", viewport.width, viewport.height)
         webView.layoutParams = params
-        webView.onSizeChanging = { width -> applyFixedLayoutScale(webView, viewport, width) }
-        return viewport
+        webView.fitToWidth = { width -> applyFixedLayoutScale(webView, viewport, width) }
     }
 
     /**
@@ -415,11 +407,7 @@ internal class R2EpubPageFragment : Fragment() {
      * keeps that scale through every later resize. The web view already has the page's ratio, so
      * fitting width is a contain fit and the scale is one width over the other.
      */
-    private fun applyFixedLayoutScale(
-        webView: R2WebView,
-        viewport: FixedLayoutViewport,
-        width: Int = webView.width,
-    ) {
+    private fun applyFixedLayoutScale(webView: R2WebView, viewport: FixedLayoutViewport, width: Int) {
         val density = resources.displayMetrics.density
         if (width <= 0 || density <= 0f) return
         val scale = width / density / viewport.width
@@ -429,23 +417,18 @@ internal class R2EpubPageFragment : Fragment() {
         )
     }
 
-    /**
-     * A density change alone keeps the web views' pixel size, so their layout listeners never fire
-     * and the page stays at the old density's scale, cropped or shrunk.
-     */
+    /** A density change alone keeps the web views' pixel size, so no size change refits the page. */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (viewDestroyed || !fixedLayout || newConfig.densityDpi == densityDpi) return
         densityDpi = newConfig.densityDpi
-        webView?.let { refitAfterLayout(it) { viewport } }
-        webViewRight?.let { refitAfterLayout(it) { rightViewport } }
+        webView?.let(::resyncAfterLayout)
+        webViewRight?.let(::resyncAfterLayout)
     }
 
-    private fun refitAfterLayout(webView: R2WebView, viewport: () -> FixedLayoutViewport?) {
+    private fun resyncAfterLayout(webView: R2WebView) {
         webView.doOnPreDraw {
-            if (viewDestroyed) return@doOnPreDraw
-            webView.resyncViewSizeAfterDensityChange()
-            viewport()?.let { applyFixedLayoutScale(webView, it) }
+            if (!viewDestroyed) webView.resyncViewSizeAfterDensityChange()
         }
     }
 

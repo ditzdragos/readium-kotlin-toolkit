@@ -451,11 +451,15 @@ internal class R2WebView(context: Context, attrs: AttributeSet) : R2BasicWebView
         return ii
     }
 
-    /** Called with the new width before Chromium hears of it, so a refit lands in the resize's frame. */
-    internal var onSizeChanging: ((width: Int) -> Unit)? = null
+    /** Restates a fixed-layout page's fit for a width; runs before Chromium hears of a new size. */
+    internal var fitToWidth: ((width: Int) -> Unit)? = null
+
+    internal fun refit() {
+        if (width > 0) fitToWidth?.invoke(width)
+    }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        onSizeChanging?.invoke(w)
+        if (w != oldw) fitToWidth?.invoke(w)
         super.onSizeChanged(w, h, oldw, oldh)
 
         // Make sure scroll position is set correctly.
@@ -469,7 +473,9 @@ internal class R2WebView(context: Context, attrs: AttributeSet) : R2BasicWebView
      * Calls WebView's `onSizeChanged` directly: the width is unchanged, so this class's scroll recompute is skipped.
      */
     internal fun resyncViewSizeAfterDensityChange() {
-        if (width > 0 && height > 0) super.onSizeChanged(width, height, width, height)
+        if (width <= 0 || height <= 0) return
+        refit()
+        super.onSizeChanged(width, height, width, height)
     }
 
     private fun recomputeScrollPosition(width: Int, oldWidth: Int, margin: Int, oldMargin: Int) {
