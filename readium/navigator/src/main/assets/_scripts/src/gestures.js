@@ -5,9 +5,21 @@
  */
 
 import { handleDecorationClickEvent } from "./decorator";
-import { createCancelledTouchTapReporter } from "./cancelledTouchTaps.mjs";
+import {
+  createMagnifyRegionTapReporter,
+  DRAG_SLOP_PX,
+  isInMagnifyRegion,
+  isTap,
+  tapEvent,
+} from "./magnifyRegionTaps.mjs";
 import { nearestInteractiveElement } from "./interactiveElements.mjs";
 import { log } from "./utils";
+
+const magnifyRegionTaps = createMagnifyRegionTapReporter({
+  pixelRatio: window.devicePixelRatio,
+  defer: (callback) => setTimeout(callback, 0),
+  reportTap: reportTap,
+});
 
 window.addEventListener("DOMContentLoaded", function () {
   document.addEventListener("click", onClick, false);
@@ -15,17 +27,20 @@ window.addEventListener("DOMContentLoaded", function () {
 });
 
 function onClick(event) {
-  var pixelRatio = window.devicePixelRatio;
-  let clickEvent = {
-    defaultPrevented: event.defaultPrevented,
-    x: event.clientX * pixelRatio,
-    y: event.clientY * pixelRatio,
-    targetElement: event.target.outerHTML,
-    interactiveElement: nearestInteractiveElement(event.target),
-    clickCount: event.detail,
-    pointerType: event.pointerType || null,
-    selectsText: event.detail >= 2 && isSelectionUnderPointer(event),
-  };
+  magnifyRegionTaps.clickArrived();
+  const selectsText = event.detail >= 2 && isSelectionUnderPointer(event);
+  const clickEvent = tapEvent(
+    {
+      clientX: event.clientX,
+      clientY: event.clientY,
+      target: event.target,
+      clickCount: event.detail,
+      pointerType: event.pointerType || null,
+      selectsText: selectsText,
+      defaultPrevented: event.defaultPrevented,
+    },
+    window.devicePixelRatio
+  );
 
   // A double click on blank space still selects the nearest word.
   if (event.detail >= 2 && !clickEvent.selectsText) {
@@ -63,29 +78,29 @@ function isSelectionUnderPointer(event) {
 }
 
 function bindDragGesture(element) {
-  // passive: false is necessary to be able to prevent the default behavior. The capture phase runs
-  // before book scripts that stop the touch propagation (RR-6646), so the handlers never stop it
-  // themselves: the book still sees every touch.
-  const options = { passive: false, capture: true };
-  element.addEventListener("touchstart", onStart, options);
-  element.addEventListener("touchend", onEnd, options);
-  element.addEventListener("touchmove", onMove, options);
+  // passive: false is necessary to be able to prevent the default behavior. Touches in a Kindle
+  // magnify region are read in the capture phase, before its scripts stop them, and stay visible to them.
+  for (const capture of [false, true]) {
+    const options = { passive: false, capture: capture };
+    const inPhase = (handler) => (event) => {
+      if (isInMagnifyRegion(event.target) === capture) handler(event, capture);
+    };
+    element.addEventListener("touchstart", inPhase(onStart), options);
+    element.addEventListener("touchend", inPhase(onEnd), options);
+    element.addEventListener("touchmove", inPhase(onMove), options);
+  }
 
   var state = undefined;
-  var startEvent = undefined;
+  var tapState = undefined;
   var isStartingDrag = false;
   const pixelRatio = window.devicePixelRatio;
-  const cancelledTaps = createCancelledTouchTapReporter({
-    pixelRatio: pixelRatio,
-    now: () => performance.now(),
-    defer: (callback) => setTimeout(callback, 0),
-    reportTap: reportTap,
-  });
 
   function onStart(event) {
     isStartingDrag = true;
-    startEvent = event;
-    cancelledTaps.start(event);
+    tapState = {
+      startTime: performance.now(),
+      touchCount: tapState ? tapState.touchCount + 1 : 1,
+    };
 
     const startX = event.touches[0].clientX * pixelRatio;
     const startY = event.touches[0].clientY * pixelRatio;
@@ -101,20 +116,18 @@ function bindDragGesture(element) {
     };
   }
 
-  function onMove(event) {
+  function onMove(event, capture) {
     if (!state) return;
 
     state.currentX = event.touches[0].clientX * pixelRatio;
     state.currentY = event.touches[0].clientY * pixelRatio;
     state.offsetX = state.currentX - state.startX;
     state.offsetY = state.currentY - state.startY;
-    // Read once the book's own touchstart handlers have run.
-    state.defaultPrevented = startEvent.defaultPrevented;
 
     var shouldPreventDefault = false;
-    // Wait for a movement of at least 6 pixels before reporting a drag.
+    // Wait for a minimal movement before reporting a drag.
     if (isStartingDrag) {
-      if (Math.abs(state.offsetX) >= 6 || Math.abs(state.offsetY) >= 6) {
+      if (Math.abs(state.offsetX) >= DRAG_SLOP_PX || Math.abs(state.offsetY) >= DRAG_SLOP_PX) {
         isStartingDrag = false;
         shouldPreventDefault = Android.onDragStart(JSON.stringify(state));
       }
@@ -123,20 +136,28 @@ function bindDragGesture(element) {
     }
 
     if (shouldPreventDefault) {
-      event.preventDefault();
+      preventDefault(event, capture);
     }
   }
 
-  function onEnd(event) {
+  function onEnd(event, capture) {
     if (!state) return;
 
-    state.defaultPrevented = startEvent.defaultPrevented;
     const shouldPreventDefault = Android.onDragEnd(JSON.stringify(state));
     if (shouldPreventDefault) {
-      event.preventDefault();
+      preventDefault(event, capture);
+    } else if (capture && isTap({ ...tapState, dragStarted: !isStartingDrag }, event, performance.now())) {
+      magnifyRegionTaps.touchEnded(event);
     }
-    cancelledTaps.end(event, shouldPreventDefault);
     state = undefined;
-    startEvent = undefined;
+    tapState = undefined;
+  }
+
+  // In the capture phase, stopping the event would hide it from the book's own scripts.
+  function preventDefault(event, capture) {
+    if (!capture) {
+      event.stopPropagation();
+    }
+    event.preventDefault();
   }
 }

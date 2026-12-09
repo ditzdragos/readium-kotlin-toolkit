@@ -411,7 +411,7 @@ export function applyDecorationChanges(groupName, changes, immediate = false) {
  * Handles click events on a Decoration.
  * Returns whether a decoration matched this event.
  */
-export function handleDecorationClickEvent(event, clickEvent) {
+export function handleDecorationClickEvent(point, clickEvent) {
   if (groups.size === 0) {
     return false;
   }
@@ -432,7 +432,7 @@ export function handleDecorationClickEvent(event, clickEvent) {
         for (let j = 0; j < item.clickableElements.length; j++) {
           const element = item.clickableElements[j];
           let rect = element.getBoundingClientRect();
-          if (rectContainsPoint(rect, event.clientX, event.clientY, 1)) {
+          if (rectContainsPoint(rect, point.clientX, point.clientY, 1)) {
             return { group, item, element, rect: rect.toJSON() };
           }
         }
