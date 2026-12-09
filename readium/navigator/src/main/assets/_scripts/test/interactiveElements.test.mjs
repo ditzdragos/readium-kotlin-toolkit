@@ -3,12 +3,15 @@ import { describe, it } from "node:test";
 
 import { nearestInteractiveElement } from "../src/interactiveElements.mjs";
 
-function element(nodeName, attributes = {}, parentElement = null) {
+const XLINK_NAMESPACE = "http://www.w3.org/1999/xlink";
+
+function element(nodeName, attributes = {}, parentElement = null, xlinkAttributes = {}) {
   return {
     nodeName: nodeName.toUpperCase(),
     parentElement,
     outerHTML: `<${nodeName}>`,
     hasAttribute: (name) => name in attributes,
+    hasAttributeNS: (namespace, name) => namespace === XLINK_NAMESPACE && name in xlinkAttributes,
     getAttribute: (name) => attributes[name] ?? null,
   };
 }
@@ -27,6 +30,12 @@ describe("nearestInteractiveElement", () => {
     const paragraph = element("p", {}, magnify);
 
     assert.equal(nearestInteractiveElement(paragraph), null);
+  });
+
+  it("finds an SVG link written with xlink:href", () => {
+    const svgLink = element("a", {}, null, { href: "#chapter2" });
+
+    assert.equal(nearestInteractiveElement(element("text", {}, svgLink)), "<a>");
   });
 
   it("still finds a button inside an anchor without href", () => {

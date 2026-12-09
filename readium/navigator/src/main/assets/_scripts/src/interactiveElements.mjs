@@ -1,7 +1,5 @@
 // See. https://github.com/JayPanoz/architecture/tree/touch-handling/misc/touch-handling
-// Use Set for O(1) lookup instead of array indexOf
 const INTERACTIVE_TAGS = new Set([
-  "a",
   "audio",
   "button",
   "canvas",
@@ -10,17 +8,23 @@ const INTERACTIVE_TAGS = new Set([
   "label",
   "option",
   "select",
-  "submit",
   "textarea",
   "video",
 ]);
 
+const XLINK_NAMESPACE = "http://www.w3.org/1999/xlink";
+
 // An anchor without href is a placeholder, not a link: some books wrap all their text in one (RR-6646).
+function isLink(element) {
+  return (
+    element.hasAttribute("href") ||
+    element.hasAttributeNS(XLINK_NAMESPACE, "href")
+  );
+}
+
 function isInteractiveTag(element) {
   const tag = element.nodeName.toLowerCase();
-  return tag === "a"
-    ? element.hasAttribute("href")
-    : INTERACTIVE_TAGS.has(tag);
+  return INTERACTIVE_TAGS.has(tag) || (tag === "a" && isLink(element));
 }
 
 export function nearestInteractiveElement(element) {
