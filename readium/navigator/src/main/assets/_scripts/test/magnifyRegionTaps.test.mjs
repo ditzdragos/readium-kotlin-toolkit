@@ -4,39 +4,27 @@ import { beforeEach, describe, it } from "node:test";
 import {
   createMagnifyRegionTapReporter,
   isInMagnifyRegion,
-  isTap,
 } from "../src/magnifyRegionTaps.mjs";
-
-function element(nodeName, attributes = {}, parentElement = null) {
-  const self = {
-    nodeName: nodeName.toUpperCase(),
-    parentElement,
-    outerHTML: `<${nodeName}>`,
-    hasAttribute: (name) => name in attributes,
-    hasAttributeNS: () => false,
-    getAttribute: (name) => attributes[name] ?? null,
-    closest: (selector) => {
-      const matches = (node) =>
-        (selector.includes(".app-amzn-magnify") && node.classes?.includes("app-amzn-magnify")) ||
-        (selector.includes("[data-app-amzn-magnify]") && node.hasAttribute("data-app-amzn-magnify"));
-      for (let node = self; node; node = node.parentElement) {
-        if (matches(node)) return node;
-      }
-      return null;
-    },
-    classes: (attributes.class ?? "").split(" "),
-  };
-  return self;
-}
+import { startTapGesture } from "../src/tapGesture.mjs";
+import { element } from "./support/fakeElement.mjs";
 
 const body = element("body");
-const magnify = element("a", { class: "app-amzn-magnify" }, element("div", {}, body));
+const magnify = element(
+  "a",
+  { class: "app-amzn-magnify" },
+  element("div", {}, body)
+);
 const paragraph = element("p", {}, magnify);
 
 describe("isInMagnifyRegion", () => {
   it("finds the Kindle magnify region around the page text (RR-6646)", () => {
     assert.equal(isInMagnifyRegion(paragraph), true);
-    assert.equal(isInMagnifyRegion(element("p", {}, element("div", { "data-app-amzn-magnify": "{}" }))), true);
+    assert.equal(
+      isInMagnifyRegion(
+        element("p", {}, element("div", { "data-app-amzn-magnify": "{}" }))
+      ),
+      true
+    );
   });
 
   it("leaves text outside a magnify region alone", () => {
@@ -44,40 +32,38 @@ describe("isInMagnifyRegion", () => {
   });
 });
 
-describe("isTap", () => {
-  const lifted = { touches: [] };
-
-  it("accepts a short still single touch", () => {
-    assert.equal(isTap({ startTime: 0, dragStarted: false, touchCount: 1 }, lifted, 100), true);
-  });
-
-  it("rejects a swipe, a long press and a pinch", () => {
-    assert.equal(isTap({ startTime: 0, dragStarted: true, touchCount: 1 }, lifted, 100), false);
-    assert.equal(isTap({ startTime: 0, dragStarted: false, touchCount: 1 }, lifted, 500), false);
-    assert.equal(isTap({ startTime: 0, dragStarted: false, touchCount: 2 }, lifted, 100), false);
-    assert.equal(isTap({ startTime: 0, dragStarted: false, touchCount: 1 }, { touches: [{}] }, 100), false);
-  });
-});
-
 describe("createMagnifyRegionTapReporter", () => {
+  const touch = { clientX: 100, clientY: 200 };
   let deferred;
   let taps;
+  let now;
   let reporter;
 
   beforeEach(() => {
     deferred = [];
     taps = [];
+    now = 100;
     reporter = createMagnifyRegionTapReporter({
       pixelRatio: 2,
+      now: () => now,
       defer: (callback) => deferred.push(callback),
       reportTap: (point, tap) => taps.push({ point, tap }),
     });
   });
 
-  function endTouch({ target = paragraph, bookCancelsEnd = true, clickFollows = false } = {}) {
-    const touch = { clientX: 100, clientY: 200 };
-    const end = { target, defaultPrevented: false, touches: [], changedTouches: [touch] };
-    reporter.touchEnded(end);
+  function endTouch({
+    target = paragraph,
+    bookCancelsEnd = true,
+    clickFollows = false,
+  } = {}) {
+    const gesture = startTapGesture({ touches: [touch] }, 0);
+    const end = {
+      target,
+      defaultPrevented: false,
+      touches: [],
+      changedTouches: [touch],
+    };
+    reporter.touchEnded(end, gesture);
     end.defaultPrevented = bookCancelsEnd;
     if (clickFollows) reporter.clickArrived();
     deferred.forEach((callback) => callback());
@@ -88,7 +74,7 @@ describe("createMagnifyRegionTapReporter", () => {
 
     assert.deepEqual(taps, [
       {
-        point: { clientX: 100, clientY: 200 },
+        point: touch,
         tap: {
           defaultPrevented: false,
           x: 200,
@@ -117,6 +103,13 @@ describe("createMagnifyRegionTapReporter", () => {
 
   it("leaves a cancelled tap on a link to the book", () => {
     endTouch({ target: element("a", { href: "#note1" }, paragraph) });
+
+    assert.deepEqual(taps, []);
+  });
+
+  it("ignores a long press", () => {
+    now = 600;
+    endTouch();
 
     assert.deepEqual(taps, []);
   });

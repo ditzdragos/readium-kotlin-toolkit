@@ -7,16 +7,20 @@
 import { handleDecorationClickEvent } from "./decorator";
 import {
   createMagnifyRegionTapReporter,
-  DRAG_SLOP_PX,
   isInMagnifyRegion,
-  isTap,
-  tapEvent,
 } from "./magnifyRegionTaps.mjs";
 import { nearestInteractiveElement } from "./interactiveElements.mjs";
+import {
+  DRAG_SLOP_PX,
+  moveTapGesture,
+  startTapGesture,
+  tapFromClick,
+} from "./tapGesture.mjs";
 import { log } from "./utils";
 
 const magnifyRegionTaps = createMagnifyRegionTapReporter({
   pixelRatio: window.devicePixelRatio,
+  now: () => performance.now(),
   defer: (callback) => setTimeout(callback, 0),
   reportTap: reportTap,
 });
@@ -29,18 +33,7 @@ window.addEventListener("DOMContentLoaded", function () {
 function onClick(event) {
   magnifyRegionTaps.clickArrived();
   const selectsText = event.detail >= 2 && isSelectionUnderPointer(event);
-  const clickEvent = tapEvent(
-    {
-      clientX: event.clientX,
-      clientY: event.clientY,
-      target: event.target,
-      clickCount: event.detail,
-      pointerType: event.pointerType || null,
-      selectsText: selectsText,
-      defaultPrevented: event.defaultPrevented,
-    },
-    window.devicePixelRatio
-  );
+  const clickEvent = tapFromClick(event, selectsText, window.devicePixelRatio);
 
   // A double click on blank space still selects the nearest word.
   if (event.detail >= 2 && !clickEvent.selectsText) {
@@ -82,80 +75,83 @@ function bindDragGesture(element) {
   // magnify region are read in the capture phase, before its scripts stop them, and stay visible to them.
   for (const capture of [false, true]) {
     const options = { passive: false, capture: capture };
-    const inPhase = (handler) => (event) => {
-      if (isInMagnifyRegion(event.target) === capture) handler(event, capture);
+    element.addEventListener(
+      "touchstart",
+      (event) => {
+        const inMagnifyRegion = isInMagnifyRegion(event.target);
+        if (inMagnifyRegion === capture) onStart(event, inMagnifyRegion);
+      },
+      options
+    );
+    const inGesturePhase = (handler) => (event) => {
+      if (gesture && gesture.inMagnifyRegion === capture) handler(event);
     };
-    element.addEventListener("touchstart", inPhase(onStart), options);
-    element.addEventListener("touchend", inPhase(onEnd), options);
-    element.addEventListener("touchmove", inPhase(onMove), options);
+    element.addEventListener("touchend", inGesturePhase(onEnd), options);
+    element.addEventListener("touchmove", inGesturePhase(onMove), options);
   }
 
-  var state = undefined;
-  var tapState = undefined;
-  var isStartingDrag = false;
+  var gesture = undefined;
   const pixelRatio = window.devicePixelRatio;
 
-  function onStart(event) {
-    isStartingDrag = true;
-    tapState = {
-      startTime: performance.now(),
-      touchCount: tapState ? tapState.touchCount + 1 : 1,
-    };
-
+  function onStart(event, inMagnifyRegion) {
     const startX = event.touches[0].clientX * pixelRatio;
     const startY = event.touches[0].clientY * pixelRatio;
-    state = {
-      defaultPrevented: event.defaultPrevented,
-      startX: startX,
-      startY: startY,
-      currentX: startX,
-      currentY: startY,
-      offsetX: 0,
-      offsetY: 0,
-      interactiveElement: nearestInteractiveElement(event.target),
+    gesture = {
+      inMagnifyRegion: inMagnifyRegion,
+      isStartingDrag: true,
+      tap: startTapGesture(event, performance.now()),
+      drag: {
+        defaultPrevented: event.defaultPrevented,
+        startX: startX,
+        startY: startY,
+        currentX: startX,
+        currentY: startY,
+        offsetX: 0,
+        offsetY: 0,
+        interactiveElement: nearestInteractiveElement(event.target),
+      },
     };
   }
 
-  function onMove(event, capture) {
-    if (!state) return;
-
-    state.currentX = event.touches[0].clientX * pixelRatio;
-    state.currentY = event.touches[0].clientY * pixelRatio;
-    state.offsetX = state.currentX - state.startX;
-    state.offsetY = state.currentY - state.startY;
+  function onMove(event) {
+    const drag = gesture.drag;
+    moveTapGesture(gesture.tap, event);
+    drag.currentX = event.touches[0].clientX * pixelRatio;
+    drag.currentY = event.touches[0].clientY * pixelRatio;
+    drag.offsetX = drag.currentX - drag.startX;
+    drag.offsetY = drag.currentY - drag.startY;
 
     var shouldPreventDefault = false;
     // Wait for a minimal movement before reporting a drag.
-    if (isStartingDrag) {
-      if (Math.abs(state.offsetX) >= DRAG_SLOP_PX || Math.abs(state.offsetY) >= DRAG_SLOP_PX) {
-        isStartingDrag = false;
-        shouldPreventDefault = Android.onDragStart(JSON.stringify(state));
+    if (gesture.isStartingDrag) {
+      if (
+        Math.abs(drag.offsetX) >= DRAG_SLOP_PX ||
+        Math.abs(drag.offsetY) >= DRAG_SLOP_PX
+      ) {
+        gesture.isStartingDrag = false;
+        shouldPreventDefault = Android.onDragStart(JSON.stringify(drag));
       }
     } else {
-      shouldPreventDefault = Android.onDragMove(JSON.stringify(state));
+      shouldPreventDefault = Android.onDragMove(JSON.stringify(drag));
     }
 
     if (shouldPreventDefault) {
-      preventDefault(event, capture);
+      preventDefault(event);
     }
   }
 
-  function onEnd(event, capture) {
-    if (!state) return;
-
-    const shouldPreventDefault = Android.onDragEnd(JSON.stringify(state));
-    if (shouldPreventDefault) {
-      preventDefault(event, capture);
-    } else if (capture && isTap({ ...tapState, dragStarted: !isStartingDrag }, event, performance.now())) {
-      magnifyRegionTaps.touchEnded(event);
+  function onEnd(event) {
+    if (Android.onDragEnd(JSON.stringify(gesture.drag))) {
+      preventDefault(event);
+    } else if (gesture.inMagnifyRegion) {
+      magnifyRegionTaps.touchEnded(event, gesture.tap);
     }
-    state = undefined;
-    tapState = undefined;
+    gesture = undefined;
   }
 
-  // In the capture phase, stopping the event would hide it from the book's own scripts.
-  function preventDefault(event, capture) {
-    if (!capture) {
+  // In a magnify region, stopping the event would hide it from the book's own scripts.
+  function preventDefault(event) {
+    if (!gesture.inMagnifyRegion) {
       event.stopPropagation();
     }
     event.preventDefault();
