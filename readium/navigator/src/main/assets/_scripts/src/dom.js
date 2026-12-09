@@ -7,47 +7,6 @@
 import { getCssSelector } from "css-selector-generator";
 import { isScrollModeEnabled } from "./utils";
 
-// See. https://github.com/JayPanoz/architecture/tree/touch-handling/misc/touch-handling
-// Use Set for O(1) lookup instead of array indexOf
-const INTERACTIVE_TAGS = new Set([
-  "a",
-  "audio",
-  "button",
-  "canvas",
-  "details",
-  "input",
-  "label",
-  "option",
-  "select",
-  "submit",
-  "textarea",
-  "video",
-]);
-
-export function nearestInteractiveElement(element) {
-  if (element == null) {
-    return null;
-  }
-  if (INTERACTIVE_TAGS.has(element.nodeName.toLowerCase())) {
-    return element.outerHTML;
-  }
-
-  // Checks whether the element is editable by the user.
-  if (
-    element.hasAttribute("contenteditable") &&
-    element.getAttribute("contenteditable").toLowerCase() != "false"
-  ) {
-    return element.outerHTML;
-  }
-
-  // Checks parents recursively because the touch might be for example on an <em> inside a <a>.
-  if (element.parentElement) {
-    return nearestInteractiveElement(element.parentElement);
-  }
-
-  return null;
-}
-
 export function findFirstVisibleLocator() {
   const element = findElement(document.body);
   return {

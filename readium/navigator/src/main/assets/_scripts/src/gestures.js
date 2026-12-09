@@ -5,7 +5,7 @@
  */
 
 import { handleDecorationClickEvent } from "./decorator";
-import { nearestInteractiveElement } from "./dom";
+import { nearestInteractiveElement } from "./interactiveElements.mjs";
 import { log } from "./utils";
 
 window.addEventListener("DOMContentLoaded", function () {

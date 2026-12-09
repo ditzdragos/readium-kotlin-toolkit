@@ -4,7 +4,7 @@
 //  available in the top-level LICENSE file of the project.
 //
 
-import { nearestInteractiveElement } from "./dom";
+import { nearestInteractiveElement } from "./interactiveElements.mjs";
 
 window.addEventListener("keydown", (event) => {
   if (shouldIgnoreEvent(event)) {
