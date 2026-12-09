@@ -5,6 +5,7 @@
  */
 
 import { handleDecorationClickEvent } from "./decorator";
+import { createCancelledTouchTapReporter } from "./cancelledTouchTaps.mjs";
 import { nearestInteractiveElement } from "./interactiveElements.mjs";
 import { log } from "./utils";
 
@@ -31,18 +32,21 @@ function onClick(event) {
     window.getSelection().removeAllRanges();
   }
 
-  if (handleDecorationClickEvent(event, clickEvent)) {
-    return;
+  if (reportTap(event, clickEvent)) {
+    event.stopPropagation();
+    event.preventDefault();
+  }
+}
+
+// Returns whether the default behavior of the tap should be prevented.
+function reportTap(point, clickEvent) {
+  if (handleDecorationClickEvent(point, clickEvent)) {
+    return false;
   }
 
   // Send the tap data over the JS bridge even if it's been handled within the web view, so that
   // it can be preserved and used by the toolkit if needed.
-  var shouldPreventDefault = Android.onTap(JSON.stringify(clickEvent));
-
-  if (shouldPreventDefault) {
-    event.stopPropagation();
-    event.preventDefault();
-  }
+  return Android.onTap(JSON.stringify(clickEvent));
 }
 
 function isSelectionUnderPointer(event) {
@@ -59,17 +63,29 @@ function isSelectionUnderPointer(event) {
 }
 
 function bindDragGesture(element) {
-  // passive: false is necessary to be able to prevent the default behavior.
-  element.addEventListener("touchstart", onStart, { passive: false });
-  element.addEventListener("touchend", onEnd, { passive: false });
-  element.addEventListener("touchmove", onMove, { passive: false });
+  // passive: false is necessary to be able to prevent the default behavior. The capture phase runs
+  // before book scripts that stop the touch propagation (RR-6646), so the handlers never stop it
+  // themselves: the book still sees every touch.
+  const options = { passive: false, capture: true };
+  element.addEventListener("touchstart", onStart, options);
+  element.addEventListener("touchend", onEnd, options);
+  element.addEventListener("touchmove", onMove, options);
 
   var state = undefined;
+  var startEvent = undefined;
   var isStartingDrag = false;
   const pixelRatio = window.devicePixelRatio;
+  const cancelledTaps = createCancelledTouchTapReporter({
+    pixelRatio: pixelRatio,
+    now: () => performance.now(),
+    defer: (callback) => setTimeout(callback, 0),
+    reportTap: reportTap,
+  });
 
   function onStart(event) {
     isStartingDrag = true;
+    startEvent = event;
+    cancelledTaps.start(event);
 
     const startX = event.touches[0].clientX * pixelRatio;
     const startY = event.touches[0].clientY * pixelRatio;
@@ -92,6 +108,8 @@ function bindDragGesture(element) {
     state.currentY = event.touches[0].clientY * pixelRatio;
     state.offsetX = state.currentX - state.startX;
     state.offsetY = state.currentY - state.startY;
+    // Read once the book's own touchstart handlers have run.
+    state.defaultPrevented = startEvent.defaultPrevented;
 
     var shouldPreventDefault = false;
     // Wait for a movement of at least 6 pixels before reporting a drag.
@@ -105,7 +123,6 @@ function bindDragGesture(element) {
     }
 
     if (shouldPreventDefault) {
-      event.stopPropagation();
       event.preventDefault();
     }
   }
@@ -113,11 +130,13 @@ function bindDragGesture(element) {
   function onEnd(event) {
     if (!state) return;
 
+    state.defaultPrevented = startEvent.defaultPrevented;
     const shouldPreventDefault = Android.onDragEnd(JSON.stringify(state));
     if (shouldPreventDefault) {
-      event.stopPropagation();
       event.preventDefault();
     }
+    cancelledTaps.end(event, shouldPreventDefault);
     state = undefined;
+    startEvent = undefined;
   }
 }
