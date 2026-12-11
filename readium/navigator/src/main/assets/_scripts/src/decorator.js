@@ -33,6 +33,7 @@ import {
   mergeSteppedRuns,
 } from "./rangeRects.mjs";
 import { containingElement } from "./rangeCoverage.mjs";
+import { isInOffPageFrame } from "./offPageText.mjs";
 import { decorationPlacements } from "./decorationPlacements.mjs";
 import { displayTypeRect, wordRect } from "./displayTypeRect.js";
 import {
@@ -914,7 +915,13 @@ export function DecorationGroup(groupId, groupName) {
       if (
         shouldIgnoreOffscreen &&
         (boundingRect.left + boundingRect.width < 0 ||
-          boundingRect.top + boundingRect.height < 0)
+          boundingRect.top + boundingRect.height < 0 ||
+          (window.readium.isFixedLayout &&
+            isInOffPageFrame(containingElement(item.range.startContainer), {
+              width: window.innerWidth,
+              height: window.innerHeight,
+              displayOf: (element) => window.getComputedStyle(element).display,
+            })))
       ) {
         postMessageWithInvalidRect();
         return;
