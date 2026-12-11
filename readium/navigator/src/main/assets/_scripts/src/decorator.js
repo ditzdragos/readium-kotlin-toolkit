@@ -33,7 +33,7 @@ import {
   mergeSteppedRuns,
 } from "./rangeRects.mjs";
 import { containingElement } from "./rangeCoverage.mjs";
-import { isInOffPageFrame } from "./offPageText.mjs";
+import { isOffPageWord } from "./offPageText.mjs";
 import { decorationPlacements } from "./decorationPlacements.mjs";
 import { displayTypeRect, wordRect } from "./displayTypeRect.js";
 import {
@@ -887,6 +887,25 @@ export function DecorationGroup(groupId, groupName) {
     }
   }
 
+  function isOffscreenWord(range, boundingRect) {
+    if (
+      boundingRect.left + boundingRect.width < 0 ||
+      boundingRect.top + boundingRect.height < 0
+    ) {
+      return true;
+    }
+    return (
+      window.readium.isFixedLayout &&
+      isOffPageWord({
+        element: containingElement(range.startContainer),
+        wordRect: boundingRect,
+        width: window.innerWidth,
+        height: window.innerHeight,
+        styleOf: (element) => window.getComputedStyle(element),
+      })
+    );
+  }
+
   function layoutEnhanced(item, postMessage = true) {
     const style = styles.get(item.decoration.style);
     if (!style) {
@@ -914,14 +933,7 @@ export function DecorationGroup(groupId, groupName) {
       const shouldIgnoreOffscreen = userInfo.shoulNotBeIgnored !== true;
       if (
         shouldIgnoreOffscreen &&
-        (boundingRect.left + boundingRect.width < 0 ||
-          boundingRect.top + boundingRect.height < 0 ||
-          (window.readium.isFixedLayout &&
-            isInOffPageFrame(containingElement(item.range.startContainer), {
-              width: window.innerWidth,
-              height: window.innerHeight,
-              displayOf: (element) => window.getComputedStyle(element).display,
-            })))
+        isOffscreenWord(item.range, boundingRect)
       ) {
         postMessageWithInvalidRect();
         return;
