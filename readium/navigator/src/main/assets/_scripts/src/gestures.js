@@ -52,9 +52,10 @@ function onClick(event) {
 function onContextMenu(event) {
   if (!selectLinkWordOnLongPress(event, document)) return;
   event.preventDefault();
-  Android.onTap(
-    JSON.stringify(tapFromLongPress(event, window.devicePixelRatio))
-  );
+  const tap = tapFromLongPress(event, window.devicePixelRatio);
+  if (!Android.onTap(JSON.stringify(tap))) {
+    document.getSelection().removeAllRanges();
+  }
 }
 
 // Returns whether the default behavior of the tap should be prevented.

@@ -109,6 +109,12 @@ describe("selectLinkWordOnLongPress (RR-6003)", () => {
     );
   });
 
+  it("leaves a context menu opened from the keyboard alone", () => {
+    const doc = fakeDocument(linkText, 2);
+
+    assert.equal(selectLinkWordOnLongPress(longPressOn(link, ""), doc), false);
+  });
+
   it("keeps a selection the reader already has", () => {
     const doc = fakeDocument(linkText, 2);
     doc.selection.isCollapsed = false;

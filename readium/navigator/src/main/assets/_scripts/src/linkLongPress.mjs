@@ -1,6 +1,7 @@
 import { nearestLink } from "./interactiveElements.mjs";
 
 const TEXT_NODE = 3;
+const LONG_PRESS_POINTERS = new Set(["touch", "pen"]);
 const WORD_PATTERN = "[\\p{L}\\p{M}\\p{N}]+(?:['’][\\p{L}\\p{M}\\p{N}]+)*";
 
 // The word of `text` that contains `offset`, or ends at it: a press on a last letter's right half puts the caret after it.
@@ -19,7 +20,9 @@ export function wordBoundsAt(text, offset) {
 
 // RR-6003: Chromium selects no text on a long press over a link, so the pressed word is selected here.
 export function selectLinkWordOnLongPress(event, doc) {
-  if (event.defaultPrevented || event.pointerType === "mouse") return false;
+  if (event.defaultPrevented || !LONG_PRESS_POINTERS.has(event.pointerType)) {
+    return false;
+  }
   const link = nearestLink(event.target);
   const selection = doc.getSelection();
   if (link == null || selection == null || !selection.isCollapsed) return false;

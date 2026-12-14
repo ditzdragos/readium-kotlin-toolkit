@@ -64,7 +64,7 @@ describe("isTap", () => {
 describe("tap payloads", () => {
   const paragraph = element("p");
 
-  it("marks a long press on a link as one that selected its word (RR-6003)", () => {
+  it("reports a long press that selected a link's word as a word tap, not a link tap (RR-6003)", () => {
     const link = element("a", { href: "toc.htm" });
     const press = {
       clientX: 10,
@@ -78,7 +78,7 @@ describe("tap payloads", () => {
       x: 20,
       y: 40,
       targetElement: "<a>",
-      interactiveElement: "<a>",
+      interactiveElement: null,
       clickCount: 1,
       pointerType: "touch",
       selectsText: true,

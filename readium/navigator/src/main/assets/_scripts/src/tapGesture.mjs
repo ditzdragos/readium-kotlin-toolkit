@@ -24,15 +24,16 @@ export function tapFromTouch(touch, target, pixelRatio) {
   });
 }
 
-// A long press that selected a word, which the reader answers with its word menu.
+// A long press that selected a link's word: the reader answers it with its word menu, not the link.
 export function tapFromLongPress(event, pixelRatio) {
   return {
     ...tapPayload(event, event.target, pixelRatio, {
       defaultPrevented: false,
       clickCount: 1,
-      pointerType: event.pointerType || "touch",
+      pointerType: event.pointerType,
       selectsText: true,
     }),
+    interactiveElement: null,
     longPress: true,
   };
 }

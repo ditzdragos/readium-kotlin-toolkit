@@ -356,8 +356,8 @@ internal open class R2BasicWebView(context: Context, attrs: AttributeSet) :
 
         // We ignore taps on interactive element, unless it's an element we handle ourselves such as
         // pop-up footnotes.
-        // Mouse multi-clicks, and a long press that selected a link's word, are forwarded even on interactive elements.
-        if (event.interactiveElement != null && !event.isLongPress && !(event.isMouse && event.clickCount >= 2)) {
+        // Mouse multi-clicks are forwarded even on interactive elements.
+        if (event.interactiveElement != null && !(event.isMouse && event.clickCount >= 2)) {
             return handleFootnote(event.interactiveElement)
         }
 
