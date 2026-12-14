@@ -2,152 +2,139 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
-  FIRST_BASELINE_EM,
-  LINE_HEIGHT,
   fittedFontSize,
   layOutEmbeddedTextFrames,
-  lineStarts,
+  withLineBreaks,
 } from "../src/embeddedTextFrames.mjs";
 
 const TEXT_NODE = 3;
 const ELEMENT_NODE = 1;
 
 function textNode(data) {
-  const self = {
+  return {
     nodeType: TEXT_NODE,
     data,
-    parentNode: null,
     get textContent() {
-      return self.data;
-    },
-    splitText(offset) {
-      const rest = textNode(self.data.slice(offset));
-      self.data = self.data.slice(0, offset);
-      self.parentNode.insertBefore(rest, self.nextSibling());
-      return rest;
-    },
-    nextSibling() {
-      const siblings = self.parentNode.childNodes;
-      return siblings[siblings.indexOf(self) + 1] ?? null;
-    },
-  };
-  return self;
-}
-
-function styleOf(inline) {
-  return {
-    setProperty(property, value) {
-      inline[property] = value;
+      return this.data;
     },
   };
 }
 
-function elementNode(nodeName, children = []) {
+function elementNode(nodeName, childNodes = []) {
   const inline = {};
+  const attributes = new Set();
   const self = {
     nodeType: ELEMENT_NODE,
     nodeName,
     inline,
-    style: styleOf(inline),
-    childNodes: [],
-    parentNode: null,
+    style: {
+      setProperty(property, value) {
+        inline[property] = value;
+      },
+    },
+    childNodes,
     get children() {
-      return self.childNodes.filter((node) => node.nodeType === ELEMENT_NODE);
+      return childNodes.filter((node) => node.nodeType === ELEMENT_NODE);
     },
     get textContent() {
-      return self.childNodes.map((node) => node.textContent).join("");
+      return childNodes.map((node) => node.textContent).join("");
     },
-    attributes: new Set(),
-    hasAttribute: (name) => self.attributes.has(name),
-    setAttribute: (name) => self.attributes.add(name),
-    insertBefore(node, reference) {
-      node.parentNode = self;
-      const index = reference
-        ? self.childNodes.indexOf(reference)
-        : self.childNodes.length;
-      self.childNodes.splice(index, 0, node);
-      return node;
-    },
-    appendChild(node) {
-      return self.insertBefore(node, null);
+    hasAttribute: (name) => attributes.has(name),
+    setAttribute: (name) => attributes.add(name),
+    querySelectorAll(selector) {
+      assert.equal(selector, "*");
+      return self.children.flatMap((child) => [
+        child,
+        ...child.querySelectorAll("*"),
+      ]);
     },
   };
-  children.forEach((child) => self.appendChild(child));
   return self;
 }
 
 /*
- * A frame laid out like a browser would: each `<br>`-separated run is a line,
- * a line wider than the frame wraps, and the paragraph is one line box tall per
- * line. Characters are half an em wide.
+ * A frame laid out like a browser would: with `white-space: pre-line` each
+ * newline starts a line, a line wider than the frame overflows it, and the
+ * paragraph is one line box tall per line. Characters are half an em wide.
  */
 function embeddedFrame({
   text,
   width = 1300,
   height = 159,
   opacity = "0",
+  position = "absolute",
+  marginTop = "0px",
   authoredFontSize = 12,
+  wrapInSpan = false,
 }) {
-  const paragraph = elementNode("P", [textNode(text)]);
+  const span = wrapInSpan ? elementNode("SPAN", [textNode(text)]) : null;
+  const paragraph = elementNode("P", [span ?? textNode(text)]);
   const frame = elementNode("DIV", [paragraph]);
   const fontSize = () =>
     parseFloat(frame.inline["font-size"]) || authoredFontSize;
+  const lines = () =>
+    frame.inline["white-space"] === "pre-line"
+      ? frame.textContent.split("\n")
+      : [frame.textContent];
   const lineWidths = () =>
-    paragraph.childNodes
-      .filter((node) => node.nodeType === TEXT_NODE)
-      .map((node) => node.data.trim().length * 0.5 * fontSize());
+    lines().map((line) => line.trim().length * 0.5 * fontSize());
   const lineHeight = () =>
-    frame.inline["line-height"] ? LINE_HEIGHT * fontSize() : fontSize();
-  Object.defineProperties(paragraph, {
-    offsetHeight: {
-      get: () =>
-        lineWidths().reduce(
-          (lines, lineWidth) =>
-            lines + Math.max(1, Math.ceil(lineWidth / width)),
-          0
-        ) * lineHeight(),
-    },
+    frame.inline["line-height"]
+      ? parseFloat(frame.inline["line-height"]) * fontSize()
+      : fontSize();
+  Object.defineProperty(paragraph, "offsetHeight", {
+    get: () => lines().length * lineHeight(),
   });
-  Object.assign(frame, {
-    paragraph,
-    opacity,
+  Object.defineProperty(frame, "scrollWidth", {
+    get: () => Math.max(width, ...lineWidths()),
+  });
+  return Object.assign(frame, {
+    span,
+    computedStyle: { opacity, position, marginTop },
     clientWidth: width,
     clientHeight: height,
   });
-  Object.defineProperty(frame, "scrollWidth", {
-    get: () => Math.max(width, ...lineWidths().map((w) => (w > width ? w : 0))),
-  });
-  return frame;
 }
 
-function page(...frames) {
-  return {
+function layOut(...frames) {
+  let relayouts = 0;
+  const document = {
     querySelectorAll: (selector) => {
       assert.equal(selector, "div.embeddedFrame");
       return frames;
     },
-    createElement: (nodeName) => elementNode(nodeName.toUpperCase()),
   };
+  layOutEmbeddedTextFrames(
+    document,
+    (frame) => frame.computedStyle,
+    () => relayouts++
+  );
+  return relayouts;
 }
 
-const computedStyle = (element) => ({ opacity: element.opacity });
+const px = (value) => parseFloat(value);
 
-const lineTexts = (paragraph) =>
-  paragraph.childNodes
-    .filter((node) => node.nodeType === TEXT_NODE)
-    .map((node) => node.data);
+describe("withLineBreaks", () => {
+  it("ends a line at a run of spaces without changing the text's length", () => {
+    const text = "Robots are remarkable!  Come on in";
 
-describe("lineStarts", () => {
-  it("starts a line after a run of spaces", () => {
-    assert.deepEqual(lineStarts("Robots are remarkable!  Come on in"), [24]);
+    const broken = withLineBreaks(text);
+
+    assert.equal(broken, "Robots are remarkable! \nCome on in");
+    assert.equal(broken.length, text.length);
   });
 
-  it("starts a line after a newline and the spaces around it", () => {
-    assert.deepEqual(lineStarts("machines \n of metal"), [11]);
+  it("keeps a gap that already holds a newline", () => {
+    assert.equal(
+      withLineBreaks("machines \n of metal"),
+      "machines \n of metal"
+    );
   });
 
-  it("ignores single spaces and whitespace at either end", () => {
-    assert.deepEqual(lineStarts("\n  Some bots seem  "), []);
+  it("ignores single spaces, non-breaking spaces and gaps at either end", () => {
+    const text = "\n  Some bots.  seem  ";
+
+    assert.equal(withLineBreaks(text), text);
   });
 });
 
@@ -158,9 +145,7 @@ describe("fittedFontSize", () => {
       overflows: false,
     }));
 
-    assert.ok(
-      Math.abs(fontSize - 159 / (LINE_HEIGHT + FIRST_BASELINE_EM)) < 0.01
-    );
+    assert.ok(Math.abs(fontSize - 86.413) < 0.01);
   });
 
   it("counts the lines a larger size wraps onto", () => {
@@ -169,9 +154,7 @@ describe("fittedFontSize", () => {
       overflows: false,
     }));
 
-    assert.ok(
-      Math.abs(fontSize - 345 / (3 * LINE_HEIGHT + FIRST_BASELINE_EM)) < 0.01
-    );
+    assert.ok(Math.abs(fontSize - 88.462) < 0.01);
   });
 
   it("never picks a size that overflows the frame's width", () => {
@@ -186,42 +169,69 @@ describe("fittedFontSize", () => {
 
 describe("layOutEmbeddedTextFrames", () => {
   it("sets an invisible frame's text in lines over the words in the artwork", () => {
-    const frame = embeddedFrame({
-      text: "Robots are remarkable!  Come on in and see . . .",
-    });
+    const text = "Robots are remarkable!  Come on in and see . . .";
+    const frame = embeddedFrame({ text });
 
-    layOutEmbeddedTextFrames(page(frame), computedStyle);
+    const relayouts = layOut(frame);
 
-    assert.deepEqual(lineTexts(frame.paragraph), [
-      "Robots are remarkable!  ",
-      "Come on in and see . . .",
-    ]);
-    assert.equal(frame.paragraph.childNodes[1].nodeName, "BR");
-    assert.equal(frame.inline["text-align"], "center");
-    const fontSize = parseFloat(frame.inline["font-size"]);
-    assert.ok(
-      Math.abs(fontSize - 159 / (LINE_HEIGHT + FIRST_BASELINE_EM)) < 0.1
-    );
-    assert.ok(parseFloat(frame.inline["margin-top"]) < 0);
     assert.equal(
       frame.textContent,
-      "Robots are remarkable!  Come on in and see . . ."
+      "Robots are remarkable! \nCome on in and see . . ."
     );
+    assert.equal(frame.textContent.length, text.length);
+    assert.ok(Math.abs(px(frame.inline["font-size"]) - 86.413) < 0.01);
+    assert.ok(Math.abs(px(frame.inline["margin-top"]) + 3.672) < 0.01);
+    assert.equal(relayouts, 1);
+  });
+
+  it("sizes a four-line frame to its taller artwork", () => {
+    const frame = embeddedFrame({
+      text: "Some bots seem to be machines \n of metal,  with wires  and buttons.",
+      width: 1610,
+      height: 345,
+    });
+
+    layOut(frame);
+
+    assert.ok(Math.abs(px(frame.inline["font-size"]) - 88.462) < 0.01);
+  });
+
+  it("keeps the frame's authored top margin", () => {
+    const frame = embeddedFrame({ text: "One  Two", marginTop: "10px" });
+
+    layOut(frame);
+
+    assert.ok(Math.abs(px(frame.inline["margin-top"]) - 6.328) < 0.01);
+  });
+
+  it("scales nested text with the frame", () => {
+    const frame = embeddedFrame({ text: "One  Two", wrapInSpan: true });
+
+    layOut(frame);
+
+    assert.equal(frame.span.inline["font-size"], "1em");
   });
 
   it("leaves visible frames alone", () => {
     const frame = embeddedFrame({ text: "One  Two", opacity: "1" });
 
-    layOutEmbeddedTextFrames(page(frame), computedStyle);
+    assert.equal(layOut(frame), 0);
+    assert.deepEqual(frame.inline, {});
+    assert.equal(frame.textContent, "One  Two");
+  });
+
+  it("leaves a frame in the page's flow alone", () => {
+    const frame = embeddedFrame({ text: "One  Two", position: "static" });
+
+    layOut(frame);
 
     assert.deepEqual(frame.inline, {});
-    assert.equal(frame.paragraph.childNodes.length, 1);
   });
 
   it("leaves a frame whose text already fills it alone", () => {
     const frame = embeddedFrame({ text: "One  Two", authoredFontSize: 100 });
 
-    layOutEmbeddedTextFrames(page(frame), computedStyle);
+    layOut(frame);
 
     assert.deepEqual(frame.inline, {});
   });
@@ -229,7 +239,7 @@ describe("layOutEmbeddedTextFrames", () => {
   it("leaves a frame placed off the page with no size alone", () => {
     const frame = embeddedFrame({ text: "One  Two", width: 0 });
 
-    layOutEmbeddedTextFrames(page(frame), computedStyle);
+    layOut(frame);
 
     assert.deepEqual(frame.inline, {});
   });
@@ -237,13 +247,12 @@ describe("layOutEmbeddedTextFrames", () => {
   it("lays a frame out once", () => {
     const frame = embeddedFrame({ text: "One  Two" });
 
-    layOutEmbeddedTextFrames(page(frame), computedStyle);
-    layOutEmbeddedTextFrames(page(frame), computedStyle);
+    layOut(frame);
+    const fontSize = frame.inline["font-size"];
+    const relayouts = layOut(frame);
 
-    assert.equal(
-      frame.paragraph.childNodes.filter((node) => node.nodeName === "BR")
-        .length,
-      1
-    );
+    assert.equal(relayouts, 0);
+    assert.equal(frame.inline["font-size"], fontSize);
+    assert.equal(frame.textContent, "One \nTwo");
   });
 });
