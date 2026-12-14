@@ -87,7 +87,7 @@ export function getClientRectsNoOverlap(
   range,
   doNotMergeHorizontallyAlignedRects
 ) {
-  let clientRects = textClientRects(range);
+  let clientRects = textClientRects(range, getComputedStyle);
 
   const tolerance = 1;
   const originalRects = [];
