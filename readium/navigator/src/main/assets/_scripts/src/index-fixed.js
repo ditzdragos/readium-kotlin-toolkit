@@ -9,6 +9,8 @@
 import "./index";
 import { applyFontFallback } from "./fxl-font-fallback";
 import { clipPageOverflow } from "./pageClip.mjs";
+import { layOutEmbeddedTextFrames } from "./embeddedTextFrames.mjs";
+import { requestGroupsLayout } from "./decorator";
 
 window.readium.isFixedLayout = true;
 
@@ -23,6 +25,14 @@ window.addEventListener("load", clipPage);
  * rejection here has nowhere to surface. Swallow it deliberately rather than
  * leaving an unhandled rejection: the page keeps whatever metrics it had.
  */
+function layOutEmbeddedText() {
+  layOutEmbeddedTextFrames(document, (element) =>
+    window.getComputedStyle(element)
+  );
+  requestGroupsLayout();
+}
+
 applyFontFallback()
   .catch(() => {})
+  .then(layOutEmbeddedText)
   .then(clipPage);
