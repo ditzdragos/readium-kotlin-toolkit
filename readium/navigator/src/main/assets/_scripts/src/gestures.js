@@ -10,11 +10,13 @@ import {
   isInMagnifyRegion,
 } from "./magnifyRegionTaps.mjs";
 import { nearestInteractiveElement } from "./interactiveElements.mjs";
+import { selectLinkWordOnLongPress } from "./linkLongPress.mjs";
 import {
   DRAG_SLOP_PX,
   moveTapGesture,
   startTapGesture,
   tapFromClick,
+  tapFromLongPress,
 } from "./tapGesture.mjs";
 import { log } from "./utils";
 
@@ -27,6 +29,7 @@ const magnifyRegionTaps = createMagnifyRegionTapReporter({
 
 window.addEventListener("DOMContentLoaded", function () {
   document.addEventListener("click", onClick, false);
+  document.addEventListener("contextmenu", onContextMenu, false);
   bindDragGesture(document);
 });
 
@@ -44,6 +47,14 @@ function onClick(event) {
     event.stopPropagation();
     event.preventDefault();
   }
+}
+
+function onContextMenu(event) {
+  if (!selectLinkWordOnLongPress(event, document)) return;
+  event.preventDefault();
+  Android.onTap(
+    JSON.stringify(tapFromLongPress(event, window.devicePixelRatio))
+  );
 }
 
 // Returns whether the default behavior of the tap should be prevented.

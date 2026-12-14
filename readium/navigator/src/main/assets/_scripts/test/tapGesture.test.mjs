@@ -6,6 +6,7 @@ import {
   moveTapGesture,
   startTapGesture,
   tapFromClick,
+  tapFromLongPress,
   tapFromTouch,
 } from "../src/tapGesture.mjs";
 import { element } from "./support/fakeElement.mjs";
@@ -62,6 +63,28 @@ describe("isTap", () => {
 
 describe("tap payloads", () => {
   const paragraph = element("p");
+
+  it("marks a long press on a link as one that selected its word (RR-6003)", () => {
+    const link = element("a", { href: "toc.htm" });
+    const press = {
+      clientX: 10,
+      clientY: 20,
+      target: link,
+      pointerType: "touch",
+    };
+
+    assert.deepEqual(tapFromLongPress(press, 2), {
+      defaultPrevented: false,
+      x: 20,
+      y: 40,
+      targetElement: "<a>",
+      interactiveElement: "<a>",
+      clickCount: 1,
+      pointerType: "touch",
+      selectsText: true,
+      longPress: true,
+    });
+  });
 
   it("describes a click for the reader", () => {
     const click = {
