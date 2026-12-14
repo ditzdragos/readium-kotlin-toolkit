@@ -10,7 +10,7 @@ package org.readium.r2.navigator.epub
  * Moves rects out of a web view's coordinates and into those of the spread that hosts it.
  *
  * A web view reports rects relative to its own top-left corner. A fixed-layout web view is sized to
- * the proportions of the page it shows and centred in its half of the spread, so that corner is not
+ * the proportions of the page it shows and pushed against the spine in its half, so that corner is not
  * the spread's: a native view placed at the reported coordinates lands short of the word by the
  * letterbox, in whichever direction the page does not fill. A reflowable web view fills its half,
  * which makes this a no-op.
