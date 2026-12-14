@@ -6,6 +6,7 @@
 
 import { DEBUG_MODE, log as logNative } from "./utils";
 import { gapBridgesRange, mergeRectRuns } from "./rangeRects.mjs";
+import { textClientRects } from "./textClientRects.mjs";
 
 const debug = false;
 
@@ -86,7 +87,7 @@ export function getClientRectsNoOverlap(
   range,
   doNotMergeHorizontallyAlignedRects
 ) {
-  let clientRects = range.getClientRects();
+  let clientRects = textClientRects(range);
 
   const tolerance = 1;
   const originalRects = [];
