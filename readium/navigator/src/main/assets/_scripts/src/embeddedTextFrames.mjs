@@ -16,11 +16,12 @@ const TEXT_NODE = 3;
 const ELEMENT_NODE = 1;
 
 export function withLineBreaks(text) {
-  return text.replace(LINE_BREAK, (gap, index) =>
-    index === 0 || index + gap.length === text.length || gap.includes("\n")
-      ? gap
-      : `${gap.slice(0, -1)}\n`
-  );
+  return text.replace(LINE_BREAK, (gap, index) => {
+    const spaces = gap.replace(/\n/g, " ");
+    return index === 0 || index + gap.length === text.length
+      ? spaces
+      : `${spaces.slice(0, -1)}\n`;
+  });
 }
 
 export function fittedFontSize(frameHeight, measure) {
@@ -85,12 +86,12 @@ function breakLines(frame) {
 function centreLines(frame) {
   frame.style.setProperty("text-align", "center");
   frame.style.setProperty("line-height", String(LINE_HEIGHT));
-  frame.style.setProperty("white-space", "pre-line");
+  frame.style.setProperty("white-space", "normal");
   for (const element of Array.from(frame.querySelectorAll("*"))) {
     element.style.setProperty("font-size", "1em");
     element.style.setProperty("line-height", "inherit");
     element.style.setProperty("text-align", "inherit");
-    element.style.setProperty("white-space", "inherit");
+    element.style.setProperty("white-space", "pre-line");
     element.style.setProperty("margin", "0");
   }
 }

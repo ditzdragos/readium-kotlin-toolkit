@@ -49,13 +49,22 @@ function elementNode(nodeName, childNodes = []) {
       ]);
     },
   };
+  self.children.forEach((child) => (child.parent = self));
   return self;
 }
 
+function whiteSpaceOf(element) {
+  const own = element.inline["white-space"];
+  if (own && own !== "inherit") return own;
+  return element.parent ? whiteSpaceOf(element.parent) : "normal";
+}
+
 /*
- * A frame laid out like a browser would: with `white-space: pre-line` each
- * newline starts a line, a line wider than the frame overflows it, and the
- * paragraph is one line box tall per line. Characters are half an em wide.
+ * A frame laid out like a browser would, from the publisher's markup (a
+ * paragraph between newlines). Under `white-space: pre-line` each newline
+ * starts a line, including one in the frame's own whitespace before the
+ * paragraph, which pushes the paragraph down. A line wider than the frame
+ * overflows it. Characters are half an em wide.
  */
 function embeddedFrame({
   text,
@@ -69,13 +78,18 @@ function embeddedFrame({
 }) {
   const span = wrapInSpan ? elementNode("SPAN", [textNode(text)]) : null;
   const paragraph = elementNode("P", [span ?? textNode(text)]);
-  const frame = elementNode("DIV", [paragraph]);
+  const leadingWhitespace = textNode("\n");
+  const frame = elementNode("DIV", [
+    leadingWhitespace,
+    paragraph,
+    textNode("\n"),
+  ]);
   const fontSize = () =>
     parseFloat(frame.inline["font-size"]) || authoredFontSize;
   const lines = () =>
-    frame.inline["white-space"] === "pre-line"
-      ? frame.textContent.split("\n")
-      : [frame.textContent];
+    whiteSpaceOf(paragraph) === "pre-line"
+      ? paragraph.textContent.split("\n")
+      : [paragraph.textContent];
   const lineWidths = () =>
     lines().map((line) => line.trim().length * 0.5 * fontSize());
   const lineHeight = () =>
@@ -85,10 +99,17 @@ function embeddedFrame({
   Object.defineProperty(paragraph, "offsetHeight", {
     get: () => lines().length * lineHeight(),
   });
+  Object.defineProperty(paragraph, "offsetTop", {
+    get: () =>
+      whiteSpaceOf(frame) === "pre-line"
+        ? leadingWhitespace.data.split("\n").length - 1
+        : 0,
+  });
   Object.defineProperty(frame, "scrollWidth", {
     get: () => Math.max(width, ...lineWidths()),
   });
   return Object.assign(frame, {
+    paragraph,
     span,
     computedStyle: { opacity, position, marginTop },
     clientWidth: width,
@@ -124,15 +145,19 @@ describe("withLineBreaks", () => {
     assert.equal(broken.length, text.length);
   });
 
-  it("keeps a gap that already holds a newline", () => {
+  it("ends a line once at a gap of newlines", () => {
     assert.equal(
-      withLineBreaks("machines \n of metal"),
-      "machines \n of metal"
+      withLineBreaks("machines \n\n of metal"),
+      "machines   \nof metal"
     );
   });
 
-  it("ignores single spaces, non-breaking spaces and gaps at either end", () => {
-    const text = "\n  Some bots.  seem  ";
+  it("turns newlines at either end into spaces", () => {
+    assert.equal(withLineBreaks("\n  Some bots\n"), "   Some bots ");
+  });
+
+  it("ignores single spaces and non-breaking spaces", () => {
+    const text = "Some bots.\u00a0 seem";
 
     assert.equal(withLineBreaks(text), text);
   });
@@ -175,10 +200,10 @@ describe("layOutEmbeddedTextFrames", () => {
     const relayouts = layOut(frame);
 
     assert.equal(
-      frame.textContent,
+      frame.paragraph.textContent,
       "Robots are remarkable! \nCome on in and see . . ."
     );
-    assert.equal(frame.textContent.length, text.length);
+    assert.equal(frame.paragraph.offsetTop, 0);
     assert.ok(Math.abs(px(frame.inline["font-size"]) - 86.413) < 0.01);
     assert.ok(Math.abs(px(frame.inline["margin-top"]) + 3.672) < 0.01);
     assert.equal(relayouts, 1);
@@ -194,6 +219,15 @@ describe("layOutEmbeddedTextFrames", () => {
     layOut(frame);
 
     assert.ok(Math.abs(px(frame.inline["font-size"]) - 88.462) < 0.01);
+  });
+
+  it("ignores newlines around the text", () => {
+    const frame = embeddedFrame({ text: "\nOne  Two\n" });
+
+    layOut(frame);
+
+    assert.equal(frame.paragraph.offsetTop, 0);
+    assert.ok(Math.abs(px(frame.inline["font-size"]) - 86.413) < 0.01);
   });
 
   it("keeps the frame's authored top margin", () => {
@@ -217,7 +251,7 @@ describe("layOutEmbeddedTextFrames", () => {
 
     assert.equal(layOut(frame), 0);
     assert.deepEqual(frame.inline, {});
-    assert.equal(frame.textContent, "One  Two");
+    assert.equal(frame.paragraph.textContent, "One  Two");
   });
 
   it("leaves a frame in the page's flow alone", () => {
@@ -253,6 +287,6 @@ describe("layOutEmbeddedTextFrames", () => {
 
     assert.equal(relayouts, 0);
     assert.equal(frame.inline["font-size"], fontSize);
-    assert.equal(frame.textContent, "One \nTwo");
+    assert.equal(frame.paragraph.textContent, "One \nTwo");
   });
 });
