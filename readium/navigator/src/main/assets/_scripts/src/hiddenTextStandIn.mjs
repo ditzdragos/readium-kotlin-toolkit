@@ -6,7 +6,7 @@ function normalized(text) {
   return text.replace(/\s+/g, " ").trim().toLowerCase();
 }
 
-function isVisuallyHidden(style) {
+export function isVisuallyHidden(style) {
   return (
     style.overflow === "hidden" &&
     parseFloat(style.width) <= 1 &&
