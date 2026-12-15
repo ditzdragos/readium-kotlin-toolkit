@@ -27,6 +27,13 @@ function isInteractiveTag(element) {
   return INTERACTIVE_TAGS.has(tag) || (tag === "a" && isLink(element));
 }
 
+export function nearestLink(element) {
+  for (let node = element; node != null; node = node.parentElement) {
+    if (node.nodeName.toLowerCase() === "a" && isLink(node)) return node;
+  }
+  return null;
+}
+
 export function nearestInteractiveElement(element) {
   if (element == null) {
     return null;

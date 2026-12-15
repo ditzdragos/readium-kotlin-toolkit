@@ -407,6 +407,7 @@ internal open class R2BasicWebView(context: Context, attrs: AttributeSet) :
         val clickCount: Int,
         val isMouse: Boolean,
         val selectsText: Boolean,
+        val isLongPress: Boolean,
     ) {
         companion object {
             fun fromJSONObject(obj: JSONObject?): TapEvent? {
@@ -423,6 +424,7 @@ internal open class R2BasicWebView(context: Context, attrs: AttributeSet) :
                     clickCount = obj.optInt("clickCount", 1).coerceAtLeast(1),
                     isMouse = obj.optNullableString("pointerType") == "mouse",
                     selectsText = obj.optBoolean("selectsText"),
+                    isLongPress = obj.optBoolean("longPress"),
                 )
             }
 
