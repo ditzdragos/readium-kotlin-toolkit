@@ -903,7 +903,7 @@ public class EpubNavigatorFragment public constructor(
             }
             val href = resourceUrl?.let { viewModel.internalLinkFromUrl(it)?.url() }
             return inputListener.onTap(
-                TapEvent(event.point, event.clickCount, event.isMouse, href, event.selectsText)
+                TapEvent(event.point, event.clickCount, event.isMouse, href, event.selectsText, event.isLongPress)
             )
         }
 
