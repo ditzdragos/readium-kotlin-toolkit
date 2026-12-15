@@ -83,6 +83,7 @@ import org.readium.r2.navigator.input.InputListener
 import org.readium.r2.navigator.input.KeyEvent
 import org.readium.r2.navigator.input.KeyInterceptorView
 import org.readium.r2.navigator.input.TapEvent
+import org.readium.r2.navigator.pager.FixedLayoutSpreads
 import org.readium.r2.navigator.pager.R2EpubPageFragment
 import org.readium.r2.navigator.pager.R2PagerAdapter
 import org.readium.r2.navigator.pager.R2PagerAdapter.PageResource
@@ -103,6 +104,7 @@ import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.publication.epub.EpubLayout
 import org.readium.r2.shared.publication.firstWithHref
+import org.readium.r2.shared.publication.presentation.page
 import org.readium.r2.shared.publication.presentation.presentation
 import org.readium.r2.shared.publication.services.positionsByReadingOrder
 import org.readium.r2.shared.util.AbsoluteUrl
@@ -380,50 +382,10 @@ public class EpubNavigatorFragment public constructor(
             }
 
             EpubLayout.FIXED -> {
-                val resourcesSingle = mutableListOf<PageResource>()
-                val resourcesDouble = mutableListOf<PageResource>()
-
-                // TODO needs work, currently showing two resources for fxl, needs to understand which two resources, left & right, or only right etc.
-                var doublePageLeft: Link? = null
-                var doublePageRight: Link?
-
-                for ((_, link) in readingOrder.withIndex()) {
-                    val url = viewModel.urlTo(link)
-                    resourcesSingle.add(PageResource.EpubFxl(leftLink = link, leftUrl = url))
-
-                    // add first page to the right,
-//                    if (index == 0) {
-//                        resourcesDouble.add(PageResource.EpubFxl(rightLink = link, rightUrl = url))
-//                    } else {
-                    // add double pages, left & right
-                    if (doublePageLeft == null) {
-                        doublePageLeft = link
-                    } else {
-                        doublePageRight = link
-                        resourcesDouble.add(
-                            PageResource.EpubFxl(
-                                leftLink = doublePageLeft,
-                                leftUrl = viewModel.urlTo(doublePageLeft),
-                                rightLink = doublePageRight,
-                                rightUrl = viewModel.urlTo(doublePageRight)
-                            )
-                        )
-                        doublePageLeft = null
-                    }
-//                    }
+                resourcesSingle = readingOrder.map { link ->
+                    PageResource.EpubFxl(leftLink = link, leftUrl = viewModel.urlTo(link))
                 }
-                // add last page if there is only a left page remaining
-                if (doublePageLeft != null) {
-                    resourcesDouble.add(
-                        PageResource.EpubFxl(
-                            leftLink = doublePageLeft,
-                            leftUrl = viewModel.urlTo(doublePageLeft)
-                        )
-                    )
-                }
-
-                this.resourcesSingle = resourcesSingle
-                this.resourcesDouble = resourcesDouble
+                resourcesDouble = fixedLayoutSpreads()
             }
         }
 
@@ -440,6 +402,35 @@ public class EpubNavigatorFragment public constructor(
         }
 
         return view
+    }
+
+    private fun fixedLayoutSpreads(): List<PageResource> {
+        val progression = settings.value.readingProgression
+        val spreads = FixedLayoutSpreads.pair(readingOrder) { link ->
+            FixedLayoutSpreads.slotOf(link.properties.page, progression)
+        }
+        return spreads.map { spread ->
+            when (spread) {
+                is FixedLayoutSpreads.Spread.Facing -> PageResource.EpubFxl(
+                    leftLink = spread.start,
+                    leftUrl = viewModel.urlTo(spread.start),
+                    rightLink = spread.end,
+                    rightUrl = viewModel.urlTo(spread.end)
+                )
+                is FixedLayoutSpreads.Spread.Lone -> when (spread.slot) {
+                    FixedLayoutSpreads.Slot.END -> PageResource.EpubFxl(
+                        rightLink = spread.page,
+                        rightUrl = viewModel.urlTo(spread.page),
+                        loneSlot = spread.slot
+                    )
+                    FixedLayoutSpreads.Slot.START, FixedLayoutSpreads.Slot.CENTER -> PageResource.EpubFxl(
+                        leftLink = spread.page,
+                        leftUrl = viewModel.urlTo(spread.page),
+                        loneSlot = spread.slot
+                    )
+                }
+            }
+        }
     }
 
     /**
@@ -1366,17 +1357,12 @@ public class EpubNavigatorFragment public constructor(
 
                 when (val pageResource = adapter.getResource(resourcePager.currentItem)) {
                     is PageResource.EpubFxl -> {
-                        // Handle dual-page layout
-                        val leftLocator = pageResource.leftLink?.let { link ->
-                            createLocatorForLink(link, 0.0)
-                        }
-                        val rightLocator = pageResource.rightLink?.let { link ->
-                            createLocatorForLink(link, 0.0)
-                        }
+                        // A lone page reports as the first of the pair wherever it sits in the spread.
+                        val locators = listOfNotNull(pageResource.leftLink, pageResource.rightLink)
+                            .map { link -> createLocatorForLink(link, 0.0) }
 
-                        _currentLocators.value = Pair(leftLocator, rightLocator)
-                        // For backward compatibility, use the left locator as the primary one
-                        _currentLocator.value = leftLocator ?: rightLocator ?: _currentLocator.value
+                        _currentLocators.value = Pair(locators.firstOrNull(), locators.getOrNull(1))
+                        _currentLocator.value = locators.firstOrNull() ?: _currentLocator.value
                     }
 
                     is PageResource.EpubReflowable -> {

@@ -16,7 +16,6 @@ import androidx.collection.LongSparseArray
 import androidx.collection.forEach
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
-import org.readium.r2.navigator.extensions.let
 import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.util.AbsoluteUrl
@@ -43,6 +42,8 @@ internal class R2PagerAdapter internal constructor(
             val leftUrl: Url? = null,
             val rightLink: Link? = null,
             val rightUrl: Url? = null,
+            /** Where a page alone in a two-page spread sits; null for a facing pair or single-page mode. */
+            val loneSlot: FixedLayoutSpreads.Slot? = null,
         ) : PageResource()
         data class Cbz(val link: Link) : PageResource()
     }
@@ -79,28 +80,24 @@ internal class R2PagerAdapter internal constructor(
                 )
             }
             is PageResource.EpubFxl -> {
-                // FXL layout does not support highlight
-                Timber.d("Creating FXL page with:")
-                Timber.d("Left URL: ${resource.leftUrl}")
-                Timber.d("Right URL: ${resource.rightUrl}")
-                Timber.d("Left Link: ${resource.leftLink}")
-                Timber.d("Right Link: ${resource.rightLink}")
-
-                resource.leftUrl?.toUri()?.toAbsoluteUrl()?.let { leftUrl ->
-                    Timber.d("Creating R2EpubPageFragment with left URL: $leftUrl")
-                    R2EpubPageFragment.newInstance(
+                val leftUrl = resource.leftUrl?.toUri()?.toAbsoluteUrl()
+                val rightUrl = resource.rightUrl?.toUri()?.toAbsoluteUrl()
+                when {
+                    leftUrl != null -> R2EpubPageFragment.newInstance(
                         leftUrl,
                         resource.leftLink,
                         initialLocator = locator,
                         fixedLayout = true,
-                        rightUrl = resource.rightUrl?.toUri()?.toAbsoluteUrl(),
-                        rightLink = resource.rightLink
+                        rightUrl = rightUrl,
+                        rightLink = resource.rightLink,
+                        loneSlot = resource.loneSlot
                     )
-                } ?: run {
-                    Timber.d("Left URL is null, creating R2FXLPageFragment")
-                    R2FXLPageFragment.newInstance(
-                        left = let(resource.leftLink, resource.leftUrl) { l, u -> Pair(l, u) },
-                        right = let(resource.rightLink, resource.rightUrl) { l, u -> Pair(l, u) }
+                    else -> R2EpubPageFragment.newInstance(
+                        checkNotNull(rightUrl) { "A fixed-layout spread needs at least one page" },
+                        resource.rightLink,
+                        initialLocator = locator,
+                        fixedLayout = true,
+                        loneSlot = resource.loneSlot
                     )
                 }
             }

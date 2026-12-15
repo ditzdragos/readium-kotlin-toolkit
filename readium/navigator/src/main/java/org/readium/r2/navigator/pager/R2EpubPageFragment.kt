@@ -92,6 +92,10 @@ internal class R2EpubPageFragment : Fragment() {
     internal val rightLink: Link?
         get() = BundleCompat.getParcelable(requireArguments(), "rightLink", Link::class.java)
 
+    /** The half of a two-page spread a page shown alone sits in; null lays it out centred. */
+    private val loneSlot: FixedLayoutSpreads.Slot?
+        get() = requireArguments().getString("loneSlot")?.let(FixedLayoutSpreads.Slot::valueOf)
+
     private var pendingLocator: Locator? = null
     private var fixedLayout: Boolean = false
 
@@ -281,11 +285,12 @@ internal class R2EpubPageFragment : Fragment() {
             return@section errorView
         }
 
-        // Choose layout based on whether we have a right resource
-        val layoutRes = if (fixedLayout && rightResourceUrl != null) {
-            R.layout.readium_navigator_viewpager_fragment_epub_double
-        } else {
-            R.layout.readium_navigator_viewpager_fragment_epub
+        val facing = fixedLayout && rightResourceUrl != null
+        val halfSlot = loneSlot.takeIf { fixedLayout && !facing && it != FixedLayoutSpreads.Slot.CENTER }
+        val layoutRes = when {
+            facing -> R.layout.readium_navigator_viewpager_fragment_epub_double
+            halfSlot != null -> R.layout.readium_navigator_viewpager_fragment_epub_lone
+            else -> R.layout.readium_navigator_viewpager_fragment_epub
         }
 
         containerView = inflater.inflate(layoutRes, container, false)
@@ -293,13 +298,8 @@ internal class R2EpubPageFragment : Fragment() {
         densityDpi = resources.configuration.densityDpi
 
         this.webView = containerView.findViewById(R.id.webView)
-
-        // Only initialize right web view if we're using the double layout
-        webViewRight = if (fixedLayout && rightResourceUrl != null) {
-            containerView.findViewById(R.id.webViewRight)
-        } else {
-            null
-        }
+        webViewRight = if (facing) containerView.findViewById(R.id.webViewRight) else null
+        if (halfSlot == FixedLayoutSpreads.Slot.END) webView?.let(::moveToEndHalf)
 
         Timber.d("Web views initialized: left=${webView != null}, right=${webViewRight != null}")
 
@@ -349,6 +349,16 @@ internal class R2EpubPageFragment : Fragment() {
         }
 
         containerView
+    }
+
+    private fun moveToEndHalf(webView: R2WebView) {
+        val params = webView.layoutParams as ConstraintLayout.LayoutParams
+        params.startToStart = ConstraintLayout.LayoutParams.UNSET
+        params.endToStart = ConstraintLayout.LayoutParams.UNSET
+        params.startToEnd = R.id.spine
+        params.endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+        params.horizontalBias = 0f
+        webView.layoutParams = params
     }
 
     /**
@@ -897,6 +907,7 @@ internal class R2EpubPageFragment : Fragment() {
             rightUrl: AbsoluteUrl? = null,
             rightLink: Link? = null,
             positionCount: Int = 0,
+            loneSlot: FixedLayoutSpreads.Slot? = null,
         ): R2EpubPageFragment = R2EpubPageFragment().apply {
             arguments = Bundle().apply {
                 putParcelable("url", url)
@@ -906,6 +917,7 @@ internal class R2EpubPageFragment : Fragment() {
                 putBoolean("fixedLayout", fixedLayout)
                 putParcelable("rightUrl", rightUrl)
                 putParcelable("rightLink", rightLink)
+                putString("loneSlot", loneSlot?.name)
             }
         }
     }
