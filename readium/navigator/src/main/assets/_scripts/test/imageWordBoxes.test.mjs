@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { inkMask, inkWordBoxes } from "../src/imageWordBoxes.mjs";
+import {
+  imageWordBoxes,
+  inkMask,
+  inkWordBoxes,
+  pictureRect,
+} from "../src/imageWordBoxes.mjs";
 import { spanBox, wordSpan } from "../src/hiddenTextStandIn.mjs";
 
 function picture(lines) {
@@ -136,17 +141,92 @@ describe("spanBox", () => {
     assert.deepEqual(spanBox(boxes, { first: 0, last: 0, count: 4 }), boxes[0]);
   });
 
-  it("joins the boxes of several words", () => {
-    assert.deepEqual(spanBox(boxes, { first: 1, last: 2, count: 4 }), {
-      left: 0.1,
+  it("joins the boxes of several words on one line", () => {
+    assert.deepEqual(spanBox(boxes, { first: 0, last: 1, count: 4 }), {
+      left: 0,
       top: 0,
       right: 1,
-      bottom: 1,
+      bottom: 0.25,
     });
+  });
+
+  it("is the whole picture when the words run onto the next line", () => {
+    assert.equal(spanBox(boxes, { first: 1, last: 2, count: 4 }), null);
   });
 
   it("is the whole picture when the words in it don't match the text", () => {
     assert.equal(spanBox(boxes, { first: 0, last: 0, count: 5 }), null);
     assert.equal(spanBox(null, { first: 0, last: 0, count: 4 }), null);
+  });
+});
+
+describe("pictureRect", () => {
+  const rect = { left: 10, top: 20, right: 410, bottom: 220 };
+
+  it("is the content box of a stretched picture", () => {
+    const style = {
+      objectFit: "fill",
+      borderLeftWidth: "2px",
+      paddingLeft: "8px",
+      borderTopWidth: "1px",
+      paddingTop: "4px",
+      borderRightWidth: "0px",
+      paddingRight: "10px",
+      borderBottomWidth: "0px",
+      paddingBottom: "5px",
+    };
+    assert.deepEqual(pictureRect(rect, style, 800, 400), {
+      left: 20,
+      top: 25,
+      width: 380,
+      height: 190,
+    });
+  });
+
+  it("letterboxes a contained picture", () => {
+    assert.deepEqual(pictureRect(rect, { objectFit: "contain" }, 200, 200), {
+      left: 110,
+      top: 20,
+      width: 200,
+      height: 200,
+    });
+  });
+
+  it("keeps a scaled-down picture at its natural size", () => {
+    assert.deepEqual(pictureRect(rect, { objectFit: "scale-down" }, 100, 50), {
+      left: 160,
+      top: 95,
+      width: 100,
+      height: 50,
+    });
+  });
+});
+
+describe("imageWordBoxes", () => {
+  it("scans the picture again when its source changes", () => {
+    const image = { complete: true, naturalWidth: 0, currentSrc: "a.png" };
+    assert.equal(imageWordBoxes(image), null);
+    image.naturalWidth = 1;
+    image.naturalHeight = 1;
+    image.ownerDocument = {
+      createElement: () => {
+        throw new Error("no canvas");
+      },
+    };
+    assert.equal(imageWordBoxes(image), null);
+    let drawn = 0;
+    image.currentSrc = "b.png";
+    image.ownerDocument = {
+      createElement: () => ({
+        getContext: () => ({
+          drawImage: () => drawn++,
+          getImageData: () => ({
+            data: new Uint8ClampedArray([255, 255, 255, 255]),
+          }),
+        }),
+      }),
+    };
+    assert.deepEqual(imageWordBoxes(image), []);
+    assert.equal(drawn, 1);
   });
 });

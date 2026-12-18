@@ -1,4 +1,4 @@
-import { imageWordBoxes } from "./imageWordBoxes.mjs";
+import { imageWordBoxes, pictureRect } from "./imageWordBoxes.mjs";
 import { containingElement } from "./rangeCoverage.mjs";
 
 const titles = new WeakMap();
@@ -67,12 +67,15 @@ export function wordSpan(text, start, end) {
   return { first, last, count: words.length };
 }
 
-/** The part of the picture that shows words [first, last], as fractions of its size; null for all of it. */
+/** The part of the picture that shows words [first, last] of one line, as fractions of its size; null for all of it. */
 export function spanBox(boxes, { first, last, count }) {
   if (!boxes || boxes.length !== count || first < 0) {
     return null;
   }
   const span = boxes.slice(first, last + 1);
+  if (span.some((box) => box.top !== span[0].top)) {
+    return null;
+  }
   return {
     left: Math.min(...span.map((box) => box.left)),
     top: Math.min(...span.map((box) => box.top)),
@@ -101,11 +104,17 @@ function standInFor(image, box) {
         if (!box) {
           return rect;
         }
+        const picture = pictureRect(
+          rect,
+          getComputedStyle(image),
+          image.naturalWidth,
+          image.naturalHeight
+        );
         return new DOMRect(
-          rect.left + box.left * rect.width,
-          rect.top + box.top * rect.height,
-          (box.right - box.left) * rect.width,
-          (box.bottom - box.top) * rect.height
+          picture.left + box.left * picture.width,
+          picture.top + box.top * picture.height,
+          (box.right - box.left) * picture.width,
+          (box.bottom - box.top) * picture.height
         );
       },
     });
