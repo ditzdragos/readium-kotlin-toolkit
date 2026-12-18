@@ -120,10 +120,12 @@ function scan(image) {
   return inkWordBoxes(inkMask(data, width * height), width, height);
 }
 
-/** The word boxes of a loaded picture, scanned once; null until it has loaded or if it can't be read. */
+/** The word boxes of a loaded picture, scanned once per source; null until it has loaded or if it can't be read. */
 export function imageWordBoxes(image) {
-  if (scanned.has(image)) {
-    return scanned.get(image);
+  const source = image.currentSrc || image.src;
+  const known = scanned.get(image);
+  if (known && known.source === source) {
+    return known.boxes;
   }
   if (!image.complete || !image.naturalWidth) {
     return null;
@@ -134,6 +136,41 @@ export function imageWordBoxes(image) {
   } catch (error) {
     boxes = null;
   }
-  scanned.set(image, boxes);
+  scanned.set(image, { source, boxes });
   return boxes;
+}
+
+/** Where the picture itself sits inside an img's border box: inside padding and border, letterboxed by object-fit. */
+export function pictureRect(rect, style, naturalWidth, naturalHeight) {
+  const px = (name) => parseFloat(style[name]) || 0;
+  const left = rect.left + px("borderLeftWidth") + px("paddingLeft");
+  const top = rect.top + px("borderTopWidth") + px("paddingTop");
+  const width = Math.max(
+    0,
+    rect.right - px("borderRightWidth") - px("paddingRight") - left
+  );
+  const height = Math.max(
+    0,
+    rect.bottom - px("borderBottomWidth") - px("paddingBottom") - top
+  );
+  const fit = style.objectFit;
+  if (
+    (fit !== "contain" && fit !== "scale-down") ||
+    !naturalWidth ||
+    !naturalHeight
+  ) {
+    return { left, top, width, height };
+  }
+  let scale = Math.min(width / naturalWidth, height / naturalHeight);
+  if (fit === "scale-down") {
+    scale = Math.min(scale, 1);
+  }
+  const fitWidth = naturalWidth * scale;
+  const fitHeight = naturalHeight * scale;
+  return {
+    left: left + (width - fitWidth) / 2,
+    top: top + (height - fitHeight) / 2,
+    width: fitWidth,
+    height: fitHeight,
+  };
 }
