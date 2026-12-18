@@ -306,7 +306,25 @@ function pageOfScaledContainer(ocrContainer) {
       return element;
     }
     if (drawsArtwork(element)) {
-      return null;
+      return pageImageOfSize(element, width, height);
+    }
+  }
+  return null;
+}
+
+/**
+ * The image under [element] laid out and drawn at the page size: the page itself when the box
+ * holding it is taller than the page, as a block holding an inline image is by its baseline gap
+ * (RR-10114).
+ */
+function pageImageOfSize(element, width, height) {
+  for (const img of element.querySelectorAll("img")) {
+    if (
+      img.offsetWidth === width &&
+      img.offsetHeight === height &&
+      drawnAtLayoutSize(img)
+    ) {
+      return img;
     }
   }
   return null;

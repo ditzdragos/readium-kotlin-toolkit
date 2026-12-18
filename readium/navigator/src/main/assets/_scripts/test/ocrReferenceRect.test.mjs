@@ -38,6 +38,7 @@ function element({
       height: rect.height,
     }),
     querySelector: (selector) => (selector === "img" ? img : null),
+    querySelectorAll: (selector) => (selector === "img" && img ? [img] : []),
   };
   children.forEach((child) => (child.parentElement = el));
   return el;
@@ -267,6 +268,71 @@ describe("ocrReferenceRect", () => {
       top: 0,
       width: 1762.4,
       height: 1762.4,
+    });
+  });
+
+  // "Georgie's Best Bad Day" (9781250162557) pages 32 and 35 nest the
+  // page-sized .ocr-container in a text frame scaled to 0.05. The body holding
+  // the 612x792 page image is 797px tall (the image's baseline gap), so no
+  // ancestor is laid out at the page size (RR-10114).
+  it("uses the page image when no ancestor is laid out at the page size", () => {
+    const container = element({
+      rect: { left: 365.8, top: 131, width: 30.6, height: 39.6 },
+      layout: { width: 612, height: 792 },
+    });
+    const frame = element({
+      rect: { left: 365.8, top: 131, width: 283.9, height: 52.2 },
+      layout: { width: 5679, height: 1044 },
+      children: [container],
+    });
+    const textBox = element({
+      rect: { left: 365.8, top: 125.9, width: 283.9, height: 58.3 },
+      layout: { width: 284, height: 58 },
+      children: [frame],
+    });
+    element({
+      rect: { left: 0, top: 0, width: 611.8, height: 797.3 },
+      layout: { width: 612, height: 797 },
+      children: [textBox],
+      img: element({
+        rect: { left: 0, top: 0, width: 612, height: 792 },
+        layout: { width: 612, height: 792 },
+      }),
+    });
+
+    assert.deepEqual(boxOf(ocrReferenceRect(container)), {
+      left: 0,
+      top: 0,
+      width: 612,
+      height: 792,
+    });
+  });
+
+  it("keeps the container's own box when the page image is not page-sized", () => {
+    const container = element({
+      rect: { left: 365.8, top: 131, width: 30.6, height: 39.6 },
+      layout: { width: 612, height: 792 },
+    });
+    const frame = element({
+      rect: { left: 365.8, top: 131, width: 283.9, height: 52.2 },
+      layout: { width: 5679, height: 1044 },
+      children: [container],
+    });
+    element({
+      rect: { left: 0, top: 0, width: 611.8, height: 797.3 },
+      layout: { width: 612, height: 797 },
+      children: [frame],
+      img: element({
+        rect: { left: 0, top: 0, width: 40, height: 40 },
+        layout: { width: 40, height: 40 },
+      }),
+    });
+
+    assert.deepEqual(boxOf(ocrReferenceRect(container)), {
+      left: 365.8,
+      top: 131,
+      width: 30.6,
+      height: 39.6,
     });
   });
 
