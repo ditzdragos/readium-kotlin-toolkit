@@ -308,6 +308,34 @@ describe("ocrReferenceRect", () => {
     });
   });
 
+  it("keeps the container's own box when the page-sized image is another page", () => {
+    const container = element({
+      rect: { left: 977.8, top: 131, width: 30.6, height: 39.6 },
+      layout: { width: 612, height: 792 },
+    });
+    const frame = element({
+      rect: { left: 977.8, top: 131, width: 283.9, height: 52.2 },
+      layout: { width: 5679, height: 1044 },
+      children: [container],
+    });
+    element({
+      rect: { left: 0, top: 0, width: 1224, height: 797.3 },
+      layout: { width: 1224, height: 797 },
+      children: [frame],
+      img: element({
+        rect: { left: 0, top: 0, width: 612, height: 792 },
+        layout: { width: 612, height: 792 },
+      }),
+    });
+
+    assert.deepEqual(boxOf(ocrReferenceRect(container)), {
+      left: 977.8,
+      top: 131,
+      width: 30.6,
+      height: 39.6,
+    });
+  });
+
   it("keeps the container's own box when the page image is not page-sized", () => {
     const container = element({
       rect: { left: 365.8, top: 131, width: 30.6, height: 39.6 },
@@ -364,7 +392,10 @@ describe("ocrReferenceRect", () => {
       rect: { left: 0, top: 0, width: 768, height: 1024 },
       layout: { width: 1536, height: 2048 },
       children: [container],
-      img: element({ rect: { left: 0, top: 0, width: 768, height: 1024 } }),
+      img: element({
+        rect: { left: 0, top: 0, width: 768, height: 1024 },
+        layout: { width: 1536, height: 2048 },
+      }),
     });
     element({
       rect: { left: 0, top: 0, width: 1536, height: 2048 },

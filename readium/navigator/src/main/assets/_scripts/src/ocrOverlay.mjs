@@ -281,7 +281,8 @@ export function ocrReferenceRect(ocrContainer) {
  * The page an `.ocr-container` sized like the page belongs to, when a transform on an ancestor
  * draws the container at another size: the nearest ancestor of the same layout size that is drawn
  * at that size. Its percentages are of the page, not of the scaled text box it sits in (RR-9368).
- * A scaled ancestor that draws artwork is the page itself, so the container keeps its own box.
+ * When the walk reaches an ancestor that draws artwork first, the page is the page-sized image
+ * under it that holds the container, if there is one; otherwise the container keeps its own box.
  *
  * @param {Element} ocrContainer
  * @returns {Element | null}
@@ -306,23 +307,31 @@ function pageOfScaledContainer(ocrContainer) {
       return element;
     }
     if (drawsArtwork(element)) {
-      return pageImageOfSize(element, width, height);
+      return pageImageHolding(element, ocrContainer);
     }
   }
   return null;
 }
 
 /**
- * The image under [element] laid out and drawn at the page size: the page itself when the box
- * holding it is taller than the page, as a block holding an inline image is by its baseline gap
- * (RR-10114).
+ * The image under [element] laid out and drawn at the container's size that holds the container:
+ * the page itself when the box holding it is taller than the page, as a block holding an inline
+ * image is by its baseline gap (RR-10114).
  */
-function pageImageOfSize(element, width, height) {
+function pageImageHolding(element, ocrContainer) {
+  const box = ocrContainer.getBoundingClientRect();
+  const centerX = box.left + box.width / 2;
+  const centerY = box.top + box.height / 2;
   for (const img of element.querySelectorAll("img")) {
+    const imgBox = img.getBoundingClientRect();
     if (
-      img.offsetWidth === width &&
-      img.offsetHeight === height &&
-      drawnAtLayoutSize(img)
+      img.offsetWidth === ocrContainer.offsetWidth &&
+      img.offsetHeight === ocrContainer.offsetHeight &&
+      drawnAtLayoutSize(img) &&
+      centerX >= imgBox.left &&
+      centerX <= imgBox.left + imgBox.width &&
+      centerY >= imgBox.top &&
+      centerY <= imgBox.top + imgBox.height
     ) {
       return img;
     }
