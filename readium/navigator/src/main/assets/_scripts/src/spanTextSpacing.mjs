@@ -91,6 +91,34 @@ function fontSizeOf(style) {
   return (style && parseFloat(style.fontSize)) || 0;
 }
 
+const CAP_TEXT = /^[\p{Ps}\p{Pi}"']*\p{L}$/u;
+
+function boxOf(span) {
+  return typeof span.getBoundingClientRect === "function"
+    ? span.getBoundingClientRect()
+    : null;
+}
+
+/**
+ * RR-10111: a drop cap the stylesheet positions on its own, with the rest of
+ * its word set beside it in smaller text, as one letter at least half again as
+ * tall as the line it starts.
+ */
+function standsBesideCap(previousSpan, currentSpan) {
+  if (!CAP_TEXT.test((previousSpan.textContent || "").trim())) {
+    return false;
+  }
+  const cap = boxOf(previousSpan);
+  const rest = boxOf(currentSpan);
+  if (!cap || !rest || rest.height <= 0 || cap.height < 1.5 * rest.height) {
+    return false;
+  }
+  const gap = rest.left - cap.right;
+  const startsInsideCapHeight =
+    rest.top >= cap.top - rest.height / 2 && rest.top < cap.bottom;
+  return startsInsideCapHeight && gap >= -rest.height / 2 && gap <= rest.height;
+}
+
 /**
  * Two unplaced spans have no coordinates to compare, so only how they render
  * can say whether a new segment starts between them. Spans that share the
@@ -107,7 +135,10 @@ function needsSpacing(previousSpan, currentSpan, styleOf) {
     if (currentStyle && continuesFloatedCap(previousStyle, currentStyle)) {
       return false;
     }
-    return startsOwnSegment(previousStyle) || startsOwnSegment(currentStyle);
+    if (!startsOwnSegment(previousStyle) && !startsOwnSegment(currentStyle)) {
+      return false;
+    }
+    return !standsBesideCap(previousSpan, currentSpan);
   }
   const currentBottom = parseFloat(
     inlineStyleValue(currentSpan, "bottom") || "0"

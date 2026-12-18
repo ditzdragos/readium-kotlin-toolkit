@@ -51,6 +51,22 @@ function rendered(element, computed) {
   return element;
 }
 
+function boxed(element, { left, top, width, height }) {
+  element.getBoundingClientRect = () => ({
+    left,
+    top,
+    width,
+    height,
+    right: left + width,
+    bottom: top + height,
+  });
+  return element;
+}
+
+function absolute(text, root, rect) {
+  return boxed(rendered(span({}, root, text), { display: "block", position: "absolute" }), rect);
+}
+
 function textNode(value, parent = null) {
   const node = { nodeType: 3, nodeValue: value, parentElement: parent };
   if (parent) {
@@ -323,6 +339,40 @@ describe("spansNeedingSpacing between unplaced spans", () => {
     assert.deepEqual(spansNeedingSpacing(root.childNodes), [next]);
   });
 
+  it("keeps a drop cap a stylesheet positions beside its word joined to it", () => {
+    // The shape "Georgie's Best Bad Day" (9781250162557) ships on page_07 (RR-10111).
+    const root = parent();
+    absolute("O", root, { left: 264, top: 647, width: 37, height: 55 });
+    absolute("n Saturday, Georgie woke up ", root, { left: 305, top: 653, width: 210, height: 16 });
+    const nextLine = absolute("on the wrong side of the bed.", root, { left: 305, top: 676, width: 212, height: 16 });
+
+    assert.deepEqual(spansNeedingSpacing(root.childNodes), [nextLine]);
+  });
+
+  it("separates a large letter from a span that starts below it", () => {
+    const root = parent();
+    absolute("A", root, { left: 264, top: 647, width: 37, height: 55 });
+    const next = absolute("pples and pears", root, { left: 264, top: 710, width: 210, height: 16 });
+
+    assert.deepEqual(spansNeedingSpacing(root.childNodes), [next]);
+  });
+
+  it("separates a large word from the text beside it", () => {
+    const root = parent();
+    absolute("Wow", root, { left: 264, top: 647, width: 120, height: 55 });
+    const next = absolute("said Georgie", root, { left: 390, top: 653, width: 110, height: 16 });
+
+    assert.deepEqual(spansNeedingSpacing(root.childNodes), [next]);
+  });
+
+  it("separates a same-size letter from the text beside it", () => {
+    const root = parent();
+    absolute("I", root, { left: 264, top: 653, width: 5, height: 16 });
+    const next = absolute("ran home", root, { left: 273, top: 653, width: 60, height: 16 });
+
+    assert.deepEqual(spansNeedingSpacing(root.childNodes), [next]);
+  });
+
   it("separates a span laid out as its own block", () => {
     const root = parent();
     rendered(span({}, root, "African"), { display: "block" });
@@ -372,6 +422,21 @@ describe("processSpansForTextSpacing", () => {
     processSpansForTextSpacing(documentOf(root));
 
     assert.equal(textContentOf(root), "Vernestra Rwoh closed her eyes");
+  });
+
+  it("extracts a positioned drop-cap word as one word", () => {
+    // The shape "Georgie's Best Bad Day" (9781250162557) ships on page_07 (RR-10111).
+    const root = parent();
+    absolute("O", root, { left: 264, top: 647, width: 37, height: 55 });
+    absolute("n Saturday, Georgie woke up ", root, { left: 305, top: 653, width: 210, height: 16 });
+    absolute("on the wrong side of the bed.", root, { left: 305, top: 676, width: 212, height: 16 });
+
+    processSpansForTextSpacing(documentOf(root));
+
+    assert.equal(
+      textContentOf(root).replace(/\s+/g, " "),
+      "On Saturday, Georgie woke up on the wrong side of the bed."
+    );
   });
 
   it("extracts the last word of a line high on a page apart from the next line", () => {
