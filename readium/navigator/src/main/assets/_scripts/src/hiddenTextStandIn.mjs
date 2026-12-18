@@ -1,6 +1,8 @@
+import { imageWordBoxes } from "./imageWordBoxes.mjs";
 import { containingElement } from "./rangeCoverage.mjs";
 
-const standIns = new WeakMap();
+const titles = new WeakMap();
+const wordStandIns = new WeakMap();
 
 function normalized(text) {
   return text.replace(/\s+/g, " ").trim().toLowerCase();
@@ -27,27 +29,107 @@ function imageWithAlt(hidden) {
   return null;
 }
 
-export function hiddenTextStandIn(element, getStyle) {
-  if (standIns.has(element)) {
-    return standIns.get(element);
+function imageTitle(element, getStyle) {
+  if (titles.has(element)) {
+    return titles.get(element);
   }
-  let standIn = null;
+  let title = null;
   if (isVisuallyHidden(getStyle(element))) {
-    standIn = imageWithAlt(element);
+    const image = imageWithAlt(element);
+    title = image ? { hidden: element, image } : null;
   } else if (element.parentElement && element !== element.ownerDocument.body) {
-    standIn = hiddenTextStandIn(element.parentElement, getStyle);
+    title = imageTitle(element.parentElement, getStyle);
   }
-  standIns.set(element, standIn);
-  return standIn;
+  titles.set(element, title);
+  return title;
 }
 
-// Text clipped out of sight is drawn on the image that shows it, e.g. a chapter title set as a picture (RR-9717).
+export function hiddenTextStandIn(element, getStyle) {
+  return imageTitle(element, getStyle)?.image ?? null;
+}
+
+/** Indices of the first and last words of [text] that the characters [start, end) touch. */
+export function wordSpan(text, start, end) {
+  const words = [];
+  const pattern = /\S+/g;
+  let match;
+  while ((match = pattern.exec(text)) !== null) {
+    words.push([match.index, match.index + match[0].length]);
+  }
+  let first = -1;
+  let last = -1;
+  words.forEach(([wordStart, wordEnd], i) => {
+    if (wordEnd > start && wordStart < Math.max(end, start + 1)) {
+      if (first < 0) first = i;
+      last = i;
+    }
+  });
+  return { first, last, count: words.length };
+}
+
+/** The part of the picture that shows words [first, last], as fractions of its size; null for all of it. */
+export function spanBox(boxes, { first, last, count }) {
+  if (!boxes || boxes.length !== count || first < 0) {
+    return null;
+  }
+  const span = boxes.slice(first, last + 1);
+  return {
+    left: Math.min(...span.map((box) => box.left)),
+    top: Math.min(...span.map((box) => box.top)),
+    right: Math.max(...span.map((box) => box.right)),
+    bottom: Math.max(...span.map((box) => box.bottom)),
+  };
+}
+
+function textOffset(hidden, node, offset) {
+  const before = hidden.ownerDocument.createRange();
+  before.setStart(hidden, 0);
+  before.setEnd(node, offset);
+  return before.toString().length;
+}
+
+function standInFor(image, box) {
+  const key = box ? `${box.left},${box.top},${box.right},${box.bottom}` : "";
+  if (!wordStandIns.has(image)) {
+    wordStandIns.set(image, new Map());
+  }
+  const known = wordStandIns.get(image);
+  if (!known.has(key)) {
+    known.set(key, {
+      getBoundingClientRect() {
+        const rect = image.getBoundingClientRect();
+        if (!box) {
+          return rect;
+        }
+        return new DOMRect(
+          rect.left + box.left * rect.width,
+          rect.top + box.top * rect.height,
+          (box.right - box.left) * rect.width,
+          (box.bottom - box.top) * rect.height
+        );
+      },
+    });
+  }
+  return known.get(key);
+}
+
+// Text clipped out of sight is drawn on the image that shows it, e.g. a chapter title set as a picture (RR-9717),
+// on the word's own place in the picture when its words can be told apart (RR-9104).
 export function rangeStandIn(range) {
   const element = containingElement(range.startContainer);
-  return element ? hiddenTextStandIn(element, getComputedStyle) : null;
+  const title = element ? imageTitle(element, getComputedStyle) : null;
+  if (!title) {
+    return null;
+  }
+  const span = wordSpan(
+    title.hidden.textContent,
+    textOffset(title.hidden, range.startContainer, range.startOffset),
+    textOffset(title.hidden, range.endContainer, range.endOffset)
+  );
+  return standInFor(title.image, spanBox(imageWordBoxes(title.image), span));
 }
 
-// Every word of the title covers the whole image, so one draws it: stacked translucent washes turned it white (RR-9717).
+// Words drawn on the same part of the image draw it once: stacked translucent washes turned it white (RR-9717).
 export function standInDrawnByAnother(items, item) {
   return (
     Boolean(item.standIn) &&
